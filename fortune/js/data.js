@@ -66,10 +66,10 @@
     L('G', 'Bridge Plaza', '大桥广场', '🌉'),
     S('shop', 'Item Shop', '道具店', '🛒'),
     L('H', 'Stock Exchange', '交易所', '📈'),
-    S('park', 'City Park', '城市公园', '🌳'),
+    S('bank', 'City Bank', '城市银行', '🏛️'),
     L('H', 'Gold Vault', '金库', '💰'),
     L('H', 'Bank Tower', '银行大厦', '🏦'),
-    S('news', 'News Stand', '报摊', '📰'),
+    S('lottery', 'Lottery Kiosk', '彩票亭', '🎟️'),
     L('I', 'Sky Garden', '空中花园', '🌿'),
     L('I', 'Grand Hotel', '大酒店', '🏨'),
     S('item', 'Gift Box', '礼物盒', '🎁'),
@@ -121,6 +121,16 @@
     moth: { icon: '🦋', good: false, name: T('Money Moth', '吃钱飞蛾'), desc: T('Nibbles 5% of your cash at the start of each of your turns.', '每次轮到你时，吃掉你 5% 的现金。') },
   };
 
+  // Companies on the stock market (all fictional). Prices are per share; trades are in lots of 100.
+  const STOCKS = {
+    rocket: { icon: '🚗', price: 30, vol: 0.07, name: T('Rocket Motors', '火箭汽车') },
+    noodle: { icon: '🍜', price: 18, vol: 0.05, name: T('Noodle King', '面条大王') },
+    pixel: { icon: '🎮', price: 42, vol: 0.1, name: T('Pixel Games', '像素游戏') },
+    bloom: { icon: '💊', price: 25, vol: 0.06, name: T('Bloom Pharma', '花开制药') },
+    wave: { icon: '🚢', price: 14, vol: 0.08, name: T('Wave Shipping', '浪花航运') },
+    volt: { icon: '⚡', price: 36, vol: 0.06, name: T('Volt Energy', '闪电能源') },
+  };
+
   const MONTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
   // Original characters. `ai` shapes how a bot plays them.
@@ -128,7 +138,7 @@
     candy: {
       icon: '🍬', color: '#e84393', name: T('Candy Tang', '唐糖'),
       bio: T('Sweet smile, ruthless builder.', '笑容甜美，盖楼毫不手软。'),
-      ai: { reserve: 3000, upgrade: 0.6, itemUse: 0.5, likes: ['demolish', 'freepass', 'remote', 'roadblock'] },
+      ai: { reserve: 3000, upgrade: 0.6, itemUse: 0.5, saver: 0.3, trader: 0.4, gambler: 0.3, borrows: true, likes: ['demolish', 'freepass', 'remote', 'roadblock'] },
       lines: {
         buy: [T('Mine now, sweetie!', '归我啦，亲爱的！'), T('Perfect spot for a tower.', '盖大楼的好地方。')],
         payBig: [T('Ouch, my pocket money!', '哎呀，我的零花钱！')],
@@ -142,7 +152,7 @@
     zhou: {
       icon: '👴', color: '#2e86de', name: T('Grandpa Zhou', '周爷爷'),
       bio: T('Saves every coin and never rushes.', '一分一毫都存着，从不着急。'),
-      ai: { reserve: 6000, upgrade: 1.0, itemUse: 0.3, likes: ['freepass', 'chime', 'remote', 'turtle'] },
+      ai: { reserve: 6000, upgrade: 1.0, itemUse: 0.3, saver: 0.9, trader: 0.2, gambler: 0.1, borrows: false, likes: ['freepass', 'chime', 'remote', 'turtle'] },
       lines: {
         buy: [T('A good investment, slow and steady.', '稳稳当当，好投资。')],
         payBig: [T('In my day, roads were free!', '我年轻时走路可不要钱！')],
@@ -156,7 +166,7 @@
     fei: {
       icon: '🛵', color: '#f39c12', name: T('Speedy Fei', '阿飞'),
       bio: T('Buys first, thinks later.', '先买了再说。'),
-      ai: { reserve: 800, upgrade: 0.3, itemUse: 0.6, likes: ['remote', 'mine', 'roadblock', 'turtle'] },
+      ai: { reserve: 800, upgrade: 0.3, itemUse: 0.6, saver: 0, trader: 0.6, gambler: 0.9, borrows: true, likes: ['remote', 'mine', 'roadblock', 'turtle'] },
       lines: {
         buy: [T("Sold! Don't think, just buy!", '成交！想那么多干嘛！'), T('Vroom! Got it!', '呜——拿下！')],
         payBig: [T('Easy come, easy go!', '来得快去得快！')],
@@ -170,7 +180,7 @@
     lily: {
       icon: '🦊', color: '#8e44ad', name: T('Sly Lily', '狐狸莉莉'),
       bio: T('Never without a trick up her sleeve.', '袖子里永远藏着一招。'),
-      ai: { reserve: 4000, upgrade: 0.8, itemUse: 0.85, likes: ['swap', 'steal', 'audit', 'turtle', 'mine', 'share'] },
+      ai: { reserve: 4000, upgrade: 0.8, itemUse: 0.85, saver: 0.4, trader: 0.5, gambler: 0.4, borrows: true, likes: ['swap', 'steal', 'audit', 'turtle', 'mine', 'share'] },
       lines: {
         buy: [T('This fits my plan nicely.', '正合我意。')],
         payBig: [T("I'll get that back, you'll see.", '我会讨回来的，等着瞧。')],
@@ -184,7 +194,7 @@
     hu: {
       icon: '🤓', color: '#16a085', name: T('Dr. Hu', '胡博士'),
       bio: T('Calculates the odds of everything.', '凡事都要算一算概率。'),
-      ai: { reserve: 5000, upgrade: 0.9, itemUse: 0.5, likes: ['audit', 'remote', 'chime', 'share', 'freepass'] },
+      ai: { reserve: 5000, upgrade: 0.9, itemUse: 0.5, saver: 0.5, trader: 0.9, gambler: 0.1, borrows: false, likes: ['audit', 'remote', 'chime', 'share', 'freepass'] },
       lines: {
         buy: [T('Expected value: excellent.', '期望收益：非常好。')],
         payBig: [T('Statistically unlikely… and yet.', '从统计上看不太可能……然而。')],
@@ -198,7 +208,7 @@
     tiger: {
       icon: '🐯', color: '#d35400', name: T('Little Tiger', '小虎'),
       bio: T('Brave, cheerful, and a bit lucky.', '勇敢开朗，还有点运气。'),
-      ai: { reserve: 4000, upgrade: 0.8, itemUse: 0.4, likes: ['remote', 'freepass', 'swap', 'turtle', 'roadblock'] },
+      ai: { reserve: 4000, upgrade: 0.8, itemUse: 0.4, saver: 0.4, trader: 0.4, gambler: 0.5, borrows: true, likes: ['remote', 'freepass', 'swap', 'turtle', 'roadblock'] },
       lines: {
         buy: [T('Roar! This one is mine!', '嗷呜！这块是我的！')],
         payBig: [T('Aww, my savings!', '呜，我的存钱罐！')],
@@ -222,7 +232,8 @@
     { id: 'food', effect: { type: 'hospital' }, text: T('Bad street food! Off to hospital.', '路边摊吃坏了肚子！去医院吧。') },
     { id: 'shortcut', effect: { type: 'move', steps: 3 }, text: T('You find a shortcut: move forward 3.', '你发现一条近路：前进 3 格。') },
     { id: 'lost', effect: { type: 'move', steps: -3 }, text: T('You took a wrong turn: move back 3.', '你走错了路：后退 3 格。') },
-    { id: 'stocks', effect: { type: 'percent', pct: 0.1, cap: 3000 }, text: T('Your stocks jump 10% (up to {m:3000}).', '你的股票上涨 10%（最多 {m:3000}）。') },
+    { id: 'stocks', effect: { type: 'percent', pct: 0.1, cap: 3000 }, text: T('Your side business booms: gain 10% of your cash (up to {m:3000}).', '你的副业大赚：获得现金的 10%（最多 {m:3000}）。') },
+    { id: 'hotTip', effect: { type: 'stockTip', pct: 0.2 }, text: T('A hot tip! {s} shares jump 20%.', '内幕消息！{s}股价上涨 20%。') },
     { id: 'repairs', effect: { type: 'buildingTax', perLevel: 200 }, text: T('Repairs: pay {m:200} for each building level you own.', '房屋维修：每一级建筑支付 {m:200}。') },
     { id: 'lottery', effect: { type: 'money', amount: 3000 }, text: T('Scratch card winner! Collect {m:3000}.', '刮刮乐中奖！领取 {m:3000}。') },
   ];
@@ -234,6 +245,8 @@
     { id: 'festival', effect: { type: 'everyPoints', amount: 30 }, text: T('Lantern festival: everyone gets 30 points.', '灯笼节：每人获得 30 点券。') },
     { id: 'typhoon', effect: { type: 'districtDown' }, text: T('A typhoon hits {d}: every building there loses a level.', '台风袭击{d}：那里的每栋建筑都降一级。') },
     { id: 'boom', effect: { type: 'districtUp' }, text: T('Building boom in {d}: every owned lot there gains a level.', '{d}掀起建设热潮：那里每块有主的地都升一级。') },
+    { id: 'stockBoom', effect: { type: 'stockMove', pct: 0.3 }, text: T('Market rally: {s} shares soar 30%.', '股市大涨：{s}股价飙升 30%。') },
+    { id: 'stockCrash', effect: { type: 'stockMove', pct: -0.3 }, text: T('Scandal! {s} shares crash 30%.', '丑闻曝光！{s}股价暴跌 30%。') },
     { id: 'robin', effect: { type: 'robinHood', amount: 2000 }, text: T('Charity drive: the richest player gives {m:2000} to the poorest.', '慈善募捐：最富有的玩家给最穷的玩家 {m:2000}。') },
   ];
 
@@ -258,6 +271,19 @@
     SPIRIT_SPAWN_CHANCE: 0.5,
     MOTH_RATE: 0.05,
     MONTH_POINTS: 20,
+    BANKS: [0, TILES.findIndex((t) => t.type === 'bank')], // Start also counts as a bank
+    DEPOSIT_RATE: 0.03, // interest on deposits, per month
+    LOAN_RATE: 0.05, // interest on loans, per month
+    LOAN_LIMIT: 0.6, // borrow up to 60% of your land's value
+    LOT: 100, // shares per trade
+    DIVIDEND: 0.02, // per month, × share price
+    STOCK_MIN: 2,
+    STOCK_HISTORY: 30,
+    TICKET_PRICE: 500,
+    TICKETS_PER_MONTH: 3,
+    LOTTERY_NUMBERS: 20,
+    LOTTERY_SEED: 5000, // the bank adds this to the pot at every draw
+    STOCKS,
     MONTHS,
     SPIRITS,
     COLS: 11,

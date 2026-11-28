@@ -54,7 +54,7 @@
   /* ---------- formatting ---------- */
 
   const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const money = (n) => `${I.lang === 'zh' ? '¥' : '$'}${Number(n).toLocaleString()}`;
+  const money = (n) => `${I.lang === 'zh' ? '¥' : '$'}${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
   const charOf = (idx) => D.CHARACTERS[app.s.players[idx].char];
   const pname = (idx) => t(charOf(idx).name);
   const tileName = (i) => t(D.TILES[i].name);
@@ -73,10 +73,12 @@
   }
 
   /** Fill {m:1500} and {d} placeholders inside chance / news text. */
-  function richText(text, d) {
+  const stockName = (id) => `${D.STOCKS[id].icon} ${esc(t(D.STOCKS[id].name))}`;
+  function richText(text, d, st) {
     return esc(text)
       .replace(/\{m:(\d+)\}/g, (_, n) => `<b class="money">${money(+n)}</b>`)
-      .replace(/\{d\}/g, d ? `<b>${esc(t(D.DISTRICTS[d].name))}</b>` : '');
+      .replace(/\{d\}/g, d ? `<b>${esc(t(D.DISTRICTS[d].name))}</b>` : '')
+      .replace(/\{s\}/g, st ? `<b>${stockName(st)}</b>` : '');
   }
 
   function fmtArg(a) {
@@ -89,8 +91,9 @@
     if ('lv' in a) return `<b>${D.LEVELS[a.lv].icon} ${esc(t(D.LEVELS[a.lv].name))}</b>`;
     if ('sp' in a) return `<b class="sp ${D.SPIRITS[a.sp].good ? 'good' : 'bad'}">${spiritName(a.sp)}</b>`;
     if ('mo' in a) return `<b>${monthName(a.mo)}</b>`;
-    if ('ch' in a) return richText(t(D.CHANCE.find((c) => c.id === a.ch).text));
-    if ('nw' in a) return richText(t(D.NEWS.find((c) => c.id === a.nw).text), a.d);
+    if ('ch' in a) return richText(t(D.CHANCE.find((c) => c.id === a.ch).text), null, a.st);
+    if ('nw' in a) return richText(t(D.NEWS.find((c) => c.id === a.nw).text), a.d, a.st);
+    if ('st' in a) return `<b>${stockName(a.st)}</b>`;
     return '';
   }
   const fmtLog = (entry) => tr(`log.${entry.k}`, ...entry.a.map(fmtArg));
@@ -144,7 +147,7 @@
 
   const SOUND_FOR = {
     salary: 'coin', buy: 'buy', toll: 'pay', pay: 'pay', sell: 'sell', getItem: 'card', useItem: 'notify',
-    points: 'coin', shopBuy: 'coin', mine: 'jail', block: 'gavel', card: 'card', bankrupt: 'bankrupt', win: 'win',
+    points: 'coin', shopBuy: 'coin', bank: 'coin', stock: 'coin', ticket: 'card', jackpot: 'win', mine: 'jail', block: 'gavel', card: 'card', bankrupt: 'bankrupt', win: 'win',
   };
 
   /** Sounds and speech bubbles for what just happened. */
@@ -402,7 +405,15 @@
     const card = lc.kind === 'chance' ? D.CHANCE.find((c) => c.id === lc.id) : D.NEWS.find((c) => c.id === lc.id);
     return `<div class="game-card ${lc.kind}">
       <div class="game-card-head">${lc.kind === 'chance' ? `❓ ${tr('chanceCard')}` : `📰 ${tr('newsCard')}`}</div>
-      <div class="game-card-body">${richText(t(card.text), lc.d)}</div>
+      <div class="game-card-body">${richText(t(card.text), lc.d, lc.st)}</div>
+    </div>`;
+  }
+
+  function moneyButtons() {
+    const s = app.s;
+    return `<div class="row money-row">
+      <button class="ghost" data-act="market">${tr('marketBtn')} <kbd class="hk">M</kbd></button>
+      <button class="ghost" data-act="bank" ${s.bankAccess ? '' : `disabled title="${esc(tr('bankClosed'))}"`}>${tr('bankBtn')} <kbd class="hk">B</kbd></button>
     </div>`;
   }
 
@@ -443,6 +454,7 @@
         if (p.remote) notes.push(tr('remoteReady', p.remote));
         panel = `${notes.map((n) => `<p class="note">${n}</p>`).join('')}
           <button class="primary big" data-act="roll">${tr('roll')} <kbd class="hk">R</kbd></button>
+          ${moneyButtons()}
           ${handHTML(idx)}`;
         break;
       }
@@ -474,8 +486,16 @@
         break;
       }
       case 'postMove':
-        panel = `<button class="primary big" data-act="endTurn">${tr('endTurn')} <kbd class="hk">E</kbd></button>`;
+        panel = `<button class="primary big" data-act="endTurn">${tr('endTurn')} <kbd class="hk">E</kbd></button>${moneyButtons()}`;
         break;
+      case 'lottery': {
+        panel = `<p class="label">${tr('lotteryTitle', money(s.lotteryPot + D.LOTTERY_SEED))}</p>
+          <p class="hint">${tr('lotteryPick', D.TICKETS_PER_MONTH - p.tickets.length, money(D.TICKET_PRICE))}</p>
+          <div class="lotto">${Array.from({ length: D.LOTTERY_NUMBERS }, (_, k) => k + 1).map((n) => `<button class="ball ${p.tickets.includes(n) ? 'mine' : ''}" data-act="ticket" data-n="${n}" ${p.tickets.includes(n) || p.cash < D.TICKET_PRICE ? 'disabled' : ''}>${n}</button>`).join('')}</div>
+          <p>${tr('yourTickets', p.tickets.length ? p.tickets.join(', ') : tr('none'))}</p>
+          <button class="primary" data-act="lottery-done">${tr('done')} <kbd class="hk">E</kbd></button>`;
+        break;
+      }
       default:
         break;
     }
@@ -510,7 +530,11 @@
             ${p.isBot ? `<span class="tag">${tr('BOT')}</span>` : ''}
             <span title="${tr('points')}">⭐ ${p.points}</span>
             <span title="${tr('cards')}">🃏 ${p.items.length}</span>
-            <span>${tr('worth', money(E.netWorth(s, idx)))}</span>
+            <span title="${esc(tr('netNote'))}">${tr('worth', money(E.netWorth(s, idx)))}</span>
+            ${p.deposit ? `<span title="${tr('savings')}">🏦 ${money(p.deposit)}</span>` : ''}
+            ${E.stockValue(s, idx) ? `<span title="${tr('marketBtn')}">📈 ${money(E.stockValue(s, idx))}</span>` : ''}
+            ${p.loan ? `<span class="status" title="${tr('loan')}">💳 ${money(p.loan)}</span>` : ''}
+            ${p.tickets.length ? `<span>🎟️ ${p.tickets.join(',')}</span>` : ''}
             ${status.length ? `<span class="status">${status.join(' ')}</span>` : ''}
             ${sp}
           </div>`}
@@ -546,6 +570,12 @@
             <button class="ghost small" data-act="menu">${tr('menu')}</button>
           </div>
           <div class="players">${playersHTML()}</div>
+          <button class="ticker" data-act="market" title="${tr('marketTitle')}">${Object.keys(D.STOCKS).map((id) => {
+            const h = s.market[id].history;
+            const prev = h.length > 1 ? h[h.length - 2] : h[0];
+            const up = s.market[id].price >= prev;
+            return `<span class="tick ${up ? 'up' : 'down'}">${D.STOCKS[id].icon} ${s.market[id].price.toFixed(2)} ${up ? '▲' : '▼'}</span>`;
+          }).join('')}</button>
           <div class="bankline">
             <label>${tr('speed')}
               <select data-change="speed">${Object.keys(SPEEDS).map((k) => `<option value="${k}" ${app.speed === k ? 'selected' : ''}>${tr(k)}</option>`).join('')}</select>
@@ -565,6 +595,8 @@
     if (m.type === 'tile') body = tileModal(m.i);
     else if (m.type === 'menu') body = menuModal();
     else if (m.type === 'help') body = helpModal();
+    else if (m.type === 'bank') body = bankModal();
+    else if (m.type === 'market') body = marketModal();
     modalRoot.innerHTML = `<div class="backdrop" data-act="backdrop"><div class="modal ${m.type}-modal" role="dialog">${body}</div></div>`;
   }
 
@@ -597,6 +629,89 @@
         <table class="facts">${rows}</table>
         <p class="hint">${tr('districtNote')}</p>${block}
       </div>${foot}`;
+  }
+
+  /** Can the human whose turn it is trade or bank right now? */
+  function myMoneyTurn() {
+    const s = app.s;
+    if (!s || s.phase === 'gameOver' || app.anim) return null;
+    const p = s.players[s.current];
+    return !p.isBot && (s.phase === 'preRoll' || s.phase === 'postMove') ? s.current : null;
+  }
+
+  function bankModal() {
+    const s = app.s;
+    const idx = myMoneyTurn();
+    const foot = `<div class="modal-foot"><button data-act="close">${tr('close')}</button></div>`;
+    if (idx === null || !s.bankAccess) return `<div class="modal-title"><h3>${tr('bankTitle')}</h3></div><div class="modal-body"><p>${tr('bankClosed')}</p></div>${foot}`;
+    const p = s.players[idx];
+    const room = E.loanRoom(s, idx);
+    const btns = (type, max) => [1000, 5000].map((n) => `<button data-act="bank-do" data-type="${type}" data-n="${n}" ${n > max ? 'disabled' : ''}>${money(n)}</button>`).join('')
+      + `<button data-act="bank-do" data-type="${type}" data-n="${Math.floor(max)}" ${max < 1 ? 'disabled' : ''}>${tr('all')}</button>`;
+    return `<div class="modal-title"><h3>${tr('bankTitle')}</h3></div>
+      <div class="modal-body">
+        <table class="facts">
+          <tr><td>${tr('cash')}</td><td>${money(p.cash)}</td></tr>
+          <tr><td>${tr('savings')}</td><td>${money(p.deposit)}</td></tr>
+          <tr><td>${tr('loan')}</td><td class="${p.loan ? 'danger' : ''}">${money(p.loan)}</td></tr>
+        </table>
+        <p class="label">${tr('savings')}</p>
+        <p class="hint">${tr('depositNote', Math.round(D.DEPOSIT_RATE * 100))}</p>
+        <div class="bank-row"><b>${tr('depositAct')}</b>${btns('deposit', p.cash)}</div>
+        <div class="bank-row"><b>${tr('withdrawAct')}</b>${btns('withdraw', p.deposit)}</div>
+        <p class="label">${tr('loan')}</p>
+        <p class="hint">${tr('loanNote', Math.round(D.LOAN_RATE * 100), money(room))}</p>
+        <div class="bank-row"><b>${tr('borrowAct')}</b>${btns('borrow', room)}</div>
+        <div class="bank-row"><b>${tr('repayAct')}</b>${btns('repay', Math.min(p.loan, p.cash))}</div>
+      </div>${foot}`;
+  }
+
+  function sparkline(history) {
+    const w = 90;
+    const h = 26;
+    const min = Math.min(...history);
+    const max = Math.max(...history);
+    const span = max - min || 1;
+    const pts = history.map((v, k) => `${(k / Math.max(1, history.length - 1)) * w},${h - ((v - min) / span) * (h - 4) - 2}`).join(' ');
+    const up = history[history.length - 1] >= history[0];
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${up ? '#0b7a3e' : '#d63031'}" stroke-width="2" stroke-linejoin="round"/></svg>`;
+  }
+
+  function marketModal() {
+    const s = app.s;
+    const idx = myMoneyTurn();
+    const viewer = idx === null ? null : s.players[idx];
+    const rows = Object.keys(D.STOCKS).map((id) => {
+      const m = s.market[id];
+      const prev = m.history.length > 1 ? m.history[m.history.length - 2] : m.history[0];
+      const pct = ((m.price - prev) / prev) * 100;
+      const held = viewer ? viewer.stocks[id] || 0 : 0;
+      const lot = m.price * D.LOT;
+      const trade = viewer ? `<td class="trade">
+          <button data-act="stock-do" data-type="buyStock" data-id="${id}" data-lots="1" ${viewer.cash < lot ? 'disabled' : ''}>${tr('buyLot', D.LOT)}</button>
+          <button data-act="stock-do" data-type="sellStock" data-id="${id}" data-lots="1" ${held < D.LOT ? 'disabled' : ''}>${tr('sellLot', D.LOT)}</button>
+          <button data-act="stock-do" data-type="sellStock" data-id="${id}" data-lots="${held / D.LOT}" ${!held ? 'disabled' : ''}>${tr('sellAll')}</button>
+        </td>` : '';
+      return `<tr>
+        <td class="co">${stockName(id)}</td>
+        <td>${sparkline(m.history)}</td>
+        <td class="num">${money(m.price.toFixed(2))}</td>
+        <td class="num ${pct >= 0 ? 'up' : 'down'}">${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct).toFixed(1)}%</td>
+        ${viewer ? `<td class="num">${held ? `${tr('sharesN', held)}<br><span class="hint">${money(Math.round(held * m.price))}</span>` : '—'}</td>` : ''}
+        ${trade}
+      </tr>`;
+    }).join('');
+    return `<div class="modal-title"><h3>${tr('marketTitle')}${viewer ? ` · ${tr('cash')} ${money(viewer.cash)}` : ''}</h3></div>
+      <div class="modal-body">
+        <table class="market">
+          <tr><th>${tr('company')}</th><th></th><th>${tr('priceCol')}</th><th>${tr('today')}</th>${viewer ? `<th>${tr('owned')}</th><th></th>` : ''}</tr>
+          ${rows}
+        </table>
+        <p class="hint">${tr('marketNote', D.LOT, Math.round(D.DIVIDEND * 100))}</p>
+        ${viewer ? '' : `<p class="hint">${tr('viewOnly')}</p>`}
+        ${s.lastDraw ? `<p class="hint">🎟️ ${tr('lastDraw', s.lastDraw.number)} · ${tr('lotteryTitle', money(s.lotteryPot + D.LOTTERY_SEED))}</p>` : ''}
+      </div>
+      <div class="modal-foot"><button data-act="close">${tr('close')}</button></div>`;
   }
 
   function menuModal() {
@@ -669,6 +784,12 @@
     endTurn: () => act({ type: 'endTurn' }),
     'shop-buy': (el) => act({ type: 'shopBuy', item: el.dataset.item }),
     'shop-done': () => act({ type: 'shopDone' }),
+    ticket: (el) => act({ type: 'lotteryBuy', number: +el.dataset.n }),
+    'lottery-done': () => act({ type: 'lotteryDone' }),
+    bank: () => { app.modal = { type: 'bank' }; renderModal(); },
+    market: () => { app.modal = { type: 'market' }; renderModal(); },
+    'bank-do': (el) => act({ type: el.dataset.type, amount: +el.dataset.n }),
+    'stock-do': (el) => act({ type: el.dataset.type, id: el.dataset.id, lots: +el.dataset.lots }),
     card: (el) => startCard(+el.dataset.k),
     'target-value': (el) => useOn({ value: +el.dataset.v }),
     'target-player': (el) => useOn({ player: +el.dataset.p }),
@@ -699,7 +820,7 @@
     backdrop: (el, e) => { if (e.target === el) { app.modal = null; renderModal(); } },
   };
 
-  const ALWAYS = ['lang', 'sound', 'help', 'menu', 'close', 'backdrop', 'tile'];
+  const ALWAYS = ['lang', 'sound', 'help', 'menu', 'close', 'backdrop', 'tile', 'market'];
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-act]');
     if (!el || el.disabled) return;
@@ -743,7 +864,9 @@
       if (key === 'r' || (key === ' ' && !onButton)) done = press('[data-act="roll"]');
       else if (key === 'y') done = press('[data-act="yes"]');
       else if (key === 'n') done = press('[data-act="no"]');
-      else if (key === 'e') done = press('[data-act="endTurn"]') || press('[data-act="shop-done"]');
+      else if (key === 'e') done = press('[data-act="endTurn"]') || press('[data-act="shop-done"]') || press('[data-act="lottery-done"]');
+      else if (key === 'b') done = press('.center [data-act="bank"]');
+      else if (key === 'm') done = press('.center [data-act="market"]') || press('.ticker');
       else if (/^[1-9]$/.test(key)) done = press(`.hand [data-k="${+key - 1}"]`);
     }
     if (done) e.preventDefault();

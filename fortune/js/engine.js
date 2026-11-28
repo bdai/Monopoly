@@ -51,10 +51,24 @@
   const ownedBy = (s, idx) => Object.keys(s.land).map(Number).filter((i) => s.land[i].owner === idx);
   const alive = (s) => s.players.filter((p) => !p.bankrupt).map((p) => p.id);
 
+  const round2 = (n) => Math.round(n * 100) / 100;
+  const landTotal = (s, idx) => ownedBy(s, idx).reduce((sum, i) => sum + landValue(s, i), 0);
+
+  function stockValue(s, idx) {
+    const p = s.players[idx];
+    return Object.keys(p.stocks).reduce((sum, id) => sum + Math.round(p.stocks[id] * s.market[id].price), 0);
+  }
+
+  /** How much more the bank will lend: 60% of your land's value, minus what you owe. */
+  function loanRoom(s, idx) {
+    const room = landTotal(s, idx) * D.LOAN_LIMIT - s.players[idx].loan;
+    return Math.max(0, Math.floor(room / 100) * 100);
+  }
+
   function netWorth(s, idx) {
     const p = s.players[idx];
     if (p.bankrupt) return 0;
-    return ownedBy(s, idx).reduce((sum, i) => sum + landValue(s, i), p.cash);
+    return p.cash + p.deposit + stockValue(s, idx) + landTotal(s, idx) - p.loan;
   }
 
   const distance = (from, to) => (to - from + N) % N;
@@ -116,10 +130,16 @@
         id: i, char: p.char, name: p.name, isBot: !!p.isBot,
         cash: D.START_CASH, points: D.START_POINTS, pos: 0, items: [],
         hospital: 0, turtle: 0, remote: null, bankrupt: false, spirit: null,
+        deposit: 0, loan: 0, stocks: {}, stockCost: {}, tickets: [],
       })),
       land: {},
       blocks: {},
       spirits: [], // spirits waiting on the road: { id, pos }
+      market: {},
+      lotteryPot: D.LOTTERY_SEED,
+      lastDraw: null,
+      bankAccess: false,
+      tradesThisTurn: 0,
       current: 0,
       round: 1,
       maxRounds,
@@ -137,6 +157,7 @@
     };
     s.rng = s.seed;
     D.TILES.forEach((t, i) => { if (t.type === 'land') s.land[i] = { owner: null, level: 0 }; });
+    Object.entries(D.STOCKS).forEach(([id, st]) => { s.market[id] = { price: st.price, history: [st.price] }; });
     s.players.forEach((p) => p.items.push(randomItem(s)));
     spawnSpirit(s);
     spawnSpirit(s);
@@ -150,6 +171,23 @@
   /** Sell the cheapest lots to the bank (at half their value) until `amount` is covered. */
   function liquidate(s, idx, amount) {
     const p = s.players[idx];
+    if (p.cash < amount && p.deposit > 0) {
+      const take = Math.min(p.deposit, amount - p.cash);
+      p.deposit -= take;
+      p.cash += take;
+      log(s, 'autoWithdraw', { p: idx }, { m: take });
+    }
+    while (p.cash < amount) {
+      const held = Object.keys(p.stocks).filter((id) => p.stocks[id] > 0)
+        .sort((a, b) => p.stocks[b] * s.market[b].price - p.stocks[a] * s.market[a].price);
+      if (!held.length) break;
+      const id = held[0];
+      const got = Math.round(p.stocks[id] * s.market[id].price);
+      p.cash += got;
+      log(s, 'autoSellStock', { p: idx }, { st: id }, { m: got });
+      delete p.stocks[id];
+      delete p.stockCost[id];
+    }
     while (p.cash < amount) {
       const lots = ownedBy(s, idx).sort((a, b) => landValue(s, a) - landValue(s, b));
       if (!lots.length) return;
@@ -182,6 +220,11 @@
     const p = s.players[idx];
     p.bankrupt = true;
     p.items = [];
+    p.deposit = 0;
+    p.loan = 0;
+    p.stocks = {};
+    p.stockCost = {};
+    p.tickets = [];
     ownedBy(s, idx).forEach((i) => { s.land[i] = { owner: null, level: 0 }; });
     log(s, 'bankrupt', { p: idx });
     event(s, 'bankrupt', { player: idx });
@@ -229,13 +272,80 @@
         p.spirit = null;
       }
     });
+    moveMarket(s);
     const date = dateOf(s.round);
     if (date.day === 1) {
       alive(s).forEach((i) => { s.players[i].points += D.MONTH_POINTS; });
       log(s, 'newMonth', { mo: date.month }, { n: D.MONTH_POINTS });
       event(s, 'points', {});
+      monthEnd(s);
     }
     if (s.spirits.length < D.SPIRITS_ON_BOARD && rand(s) < D.SPIRIT_SPAWN_CHANCE) spawnSpirit(s);
+  }
+
+  /* ---------- money: market, bank, lottery ---------- */
+
+  function setPrice(s, id, price) {
+    const m = s.market[id];
+    m.price = Math.max(D.STOCK_MIN, round2(price));
+    m.history.push(m.price);
+    if (m.history.length > D.STOCK_HISTORY) m.history.shift();
+  }
+
+  /** Daily random walk with a slight upward drift. */
+  function moveMarket(s) {
+    Object.keys(s.market).forEach((id) => {
+      const change = (rand(s) - 0.5) * 2 * D.STOCKS[id].vol + 0.004;
+      setPrice(s, id, s.market[id].price * (1 + change));
+    });
+  }
+
+  function jolt(s, id, pct) {
+    const m = s.market[id];
+    m.price = Math.max(D.STOCK_MIN, round2(m.price * (1 + pct)));
+    m.history[m.history.length - 1] = m.price;
+  }
+
+  /** Interest on deposits and loans, dividends, and the lottery draw. */
+  function monthEnd(s) {
+    alive(s).forEach((i) => {
+      const p = s.players[i];
+      if (p.deposit > 0) {
+        const interest = round10(p.deposit * D.DEPOSIT_RATE);
+        p.deposit += interest;
+        log(s, 'interest', { p: i }, { m: interest });
+      }
+      if (p.loan > 0) {
+        const due = round10(p.loan * D.LOAN_RATE);
+        p.loan += due;
+        log(s, 'loanInterest', { p: i }, { m: due });
+      }
+      const dividend = Object.keys(p.stocks).reduce((sum, id) => sum + Math.round(p.stocks[id] * s.market[id].price * D.DIVIDEND), 0);
+      if (dividend > 0) {
+        p.cash += dividend;
+        log(s, 'dividend', { p: i }, { m: dividend });
+      }
+    });
+    drawLottery(s);
+  }
+
+  function drawLottery(s) {
+    const number = 1 + Math.floor(rand(s) * D.LOTTERY_NUMBERS);
+    const pot = s.lotteryPot + D.LOTTERY_SEED;
+    const winners = alive(s).filter((i) => s.players[i].tickets.includes(number));
+    if (winners.length) {
+      const prize = Math.floor(pot / winners.length / 10) * 10;
+      winners.forEach((i) => { s.players[i].cash += prize; });
+      s.lotteryPot = 0;
+      winners.forEach((i) => log(s, 'jackpot', { p: i }, { n: number }, { m: prize }));
+      event(s, 'jackpot', { player: winners[0] });
+      s.lastDraw = { number, winners, prize, day: s.round };
+    } else {
+      s.lotteryPot = pot;
+      log(s, 'noWinner', { n: number }, { m: pot });
+      s.lastDraw = { number, winners: [], prize: 0, day: s.round };
+    }
+    s.players.forEach((p) => { p.tickets = []; });
   }
 
   /* ---------- movement ---------- */
@@ -258,6 +368,7 @@
     for (let k = 0; k < Math.abs(steps); k++) {
       p.pos = (p.pos + dir + N) % N;
       path.push(p.pos);
+      if (idx === s.current && D.BANKS.includes(p.pos)) s.bankAccess = true;
       if (dir > 0 && p.pos === 0) {
         p.cash += D.SALARY;
         log(s, 'passStart', { p: idx }, { m: D.SALARY });
@@ -368,6 +479,12 @@
       case 'shop':
         s.phase = 'shop';
         return;
+      case 'lottery':
+        if (p.tickets.length < D.TICKETS_PER_MONTH && p.cash >= D.TICKET_PRICE) {
+          s.phase = 'lottery';
+          return;
+        }
+        break;
       case 'tax': {
         const amount = round10(p.cash * D.TAX_RATE);
         if (amount > 0) {
@@ -388,8 +505,9 @@
   function applyChance(s, idx, card) {
     const p = s.players[idx];
     const e = card.effect;
-    s.lastCard = { kind: 'chance', id: card.id, turn: s.turnCount };
-    log(s, 'chance', { p: idx }, { ch: card.id });
+    const st = e.type === 'stockTip' ? pick(s, Object.keys(D.STOCKS)) : null;
+    s.lastCard = { kind: 'chance', id: card.id, turn: s.turnCount, st };
+    log(s, 'chance', { p: idx }, { ch: card.id, st });
     event(s, 'card', { player: idx });
     const others = alive(s).filter((i) => i !== idx);
     switch (e.type) {
@@ -418,6 +536,11 @@
       case 'percent':
         p.cash += Math.min(e.cap, round10(p.cash * e.pct));
         break;
+      case 'stockTip': {
+        const id = s.lastCard.st;
+        jolt(s, id, e.pct);
+        break;
+      }
       case 'buildingTax': {
         const levels = ownedBy(s, idx).reduce((n, i) => n + s.land[i].level, 0);
         if (levels) pay(s, idx, null, levels * e.perLevel);
@@ -432,9 +555,11 @@
     const e = item.effect;
     const ids = alive(s);
     let d = null;
+    let st = null;
     if (e.type === 'districtDown' || e.type === 'districtUp') d = pick(s, Object.keys(D.DISTRICTS));
-    s.lastCard = { kind: 'news', id: item.id, d, turn: s.turnCount };
-    log(s, 'news', { nw: item.id, d });
+    if (e.type === 'stockMove') st = pick(s, Object.keys(D.STOCKS));
+    s.lastCard = { kind: 'news', id: item.id, d, st, turn: s.turnCount };
+    log(s, 'news', { nw: item.id, d, st });
     event(s, 'card', {});
     switch (e.type) {
       case 'everyMoney':
@@ -451,6 +576,9 @@
         break;
       case 'districtUp':
         districtTiles[d].forEach((i) => { if (s.land[i].owner !== null && s.land[i].level < D.MAX_LEVEL) s.land[i].level += 1; });
+        break;
+      case 'stockMove':
+        jolt(s, st, e.pct);
         break;
       case 'robinHood': {
         const byCash = ids.slice().sort((a, b) => s.players[b].cash - s.players[a].cash);
@@ -496,6 +624,8 @@
     }
     s.current = n;
     s.phase = 'preRoll';
+    s.bankAccess = D.BANKS.includes(s.players[n].pos);
+    s.tradesThisTurn = 0;
     log(s, 'turnOf', { p: n });
     event(s, 'turn', { player: n });
     if (spiritOf(s, n) === 'moth') {
@@ -675,6 +805,78 @@
         event(s, 'shopBuy', { player: actor });
         return '';
       }
+      case 'deposit':
+      case 'withdraw':
+      case 'borrow':
+      case 'repay': {
+        if (s.phase !== 'preRoll' && s.phase !== 'postMove') return 'Finish this step first.';
+        if (!s.bankAccess) return 'You can only use the bank when you pass or stop at one.';
+        const amt = a.amount;
+        if (!Number.isInteger(amt) || amt <= 0) return 'Enter an amount.';
+        if (a.type === 'deposit') {
+          if (amt > p.cash) return 'Not enough cash.';
+          p.cash -= amt; p.deposit += amt;
+        } else if (a.type === 'withdraw') {
+          if (amt > p.deposit) return 'Not that much in the bank.';
+          p.deposit -= amt; p.cash += amt;
+        } else if (a.type === 'borrow') {
+          if (amt > loanRoom(s, actor)) return 'The bank will not lend that much.';
+          p.loan += amt; p.cash += amt;
+        } else {
+          if (amt > p.loan) return 'You do not owe that much.';
+          if (amt > p.cash) return 'Not enough cash.';
+          p.loan -= amt; p.cash -= amt;
+        }
+        log(s, a.type, { p: actor }, { m: amt });
+        event(s, 'bank', { player: actor });
+        return '';
+      }
+      case 'buyStock':
+      case 'sellStock': {
+        if (s.phase !== 'preRoll' && s.phase !== 'postMove') return 'Finish this step first.';
+        const m = s.market[a.id];
+        if (!m) return 'No such company.';
+        const shares = (a.lots || 0) * D.LOT;
+        if (!Number.isInteger(a.lots) || shares <= 0) return 'Choose how many lots.';
+        const value = Math.round(shares * m.price);
+        if (a.type === 'buyStock') {
+          if (value > p.cash) return 'Not enough cash.';
+          p.cash -= value;
+          p.stocks[a.id] = (p.stocks[a.id] || 0) + shares;
+          p.stockCost[a.id] = (p.stockCost[a.id] || 0) + value;
+          log(s, 'buyStock', { p: actor }, { n: shares }, { st: a.id }, { m: value });
+        } else {
+          const held = p.stocks[a.id] || 0;
+          if (shares > held) return 'You do not own that many shares.';
+          p.cash += value;
+          p.stockCost[a.id] = Math.round((p.stockCost[a.id] || 0) * (1 - shares / held));
+          p.stocks[a.id] = held - shares;
+          if (!p.stocks[a.id]) { delete p.stocks[a.id]; delete p.stockCost[a.id]; }
+          log(s, 'sellStock', { p: actor }, { n: shares }, { st: a.id }, { m: value });
+        }
+        s.tradesThisTurn += 1;
+        event(s, 'stock', { player: actor });
+        return '';
+      }
+      case 'lotteryBuy': {
+        if (s.phase !== 'lottery') return 'The lottery kiosk is closed.';
+        const n = a.number;
+        if (!Number.isInteger(n) || n < 1 || n > D.LOTTERY_NUMBERS) return 'Pick a number from 1 to 20.';
+        if (p.tickets.includes(n)) return 'You already have that number.';
+        if (p.tickets.length >= D.TICKETS_PER_MONTH) return 'You have all your tickets for this month.';
+        if (p.cash < D.TICKET_PRICE) return 'Not enough cash.';
+        p.cash -= D.TICKET_PRICE;
+        s.lotteryPot += D.TICKET_PRICE;
+        p.tickets.push(n);
+        log(s, 'ticket', { p: actor }, { n });
+        event(s, 'ticket', { player: actor });
+        if (p.tickets.length >= D.TICKETS_PER_MONTH) s.phase = 'postMove';
+        return '';
+      }
+      case 'lotteryDone':
+        if (s.phase !== 'lottery') return 'The lottery kiosk is closed.';
+        s.phase = 'postMove';
+        return '';
       case 'shopDone':
         if (s.phase !== 'shop') return 'The shop is closed.';
         s.phase = 'postMove';
@@ -702,6 +904,7 @@
     createGame, dispatch, getActor, getContext,
     price, upgradeCost, toll, landValue, netWorth, ownedBy, alive, distance,
     itemTargets, blockTargets, districtTiles, dateOf, upgradeCostFor,
+    stockValue, loanRoom, landTotal,
   };
   if (isNode) module.exports = Engine;
   else (root.FR = root.FR || {}).Engine = Engine;

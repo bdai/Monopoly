@@ -128,6 +128,56 @@
     return null;
   }
 
+  const floor100 = (n) => Math.floor(n / 100) * 100;
+
+  /** Banking and share trading for this turn, one action at a time, or null when done. */
+  function moneyMove(s, idx) {
+    const p = s.players[idx];
+    const P = personality(s, idx);
+    const R = P.reserve;
+    if (s.bankAccess) {
+      if (p.loan > 0 && p.cash > R * 3) {
+        const amt = floor100(Math.min(p.loan, p.cash - R * 2));
+        if (amt > 0) return { type: 'repay', player: idx, amount: amt };
+      }
+      if (p.cash < R * 0.8 && p.deposit > 0) {
+        const amt = Math.min(p.deposit, Math.ceil((R - p.cash) / 100) * 100);
+        if (amt > 0) return { type: 'withdraw', player: idx, amount: amt };
+      }
+      if (P.borrows && p.cash < R * 0.5) {
+        const amt = floor100(Math.min(E.loanRoom(s, idx), R - p.cash));
+        if (amt >= 500) return { type: 'borrow', player: idx, amount: amt };
+      }
+      if (P.saver > 0 && p.cash > R * 3) {
+        const amt = floor100((p.cash - R * 2) * P.saver);
+        if (amt >= 1000) return { type: 'deposit', player: idx, amount: amt };
+      }
+    }
+    if (s.tradesThisTurn >= 2) return null;
+    const momentum = (id) => {
+      const h = s.market[id].history;
+      const old = h[Math.max(0, h.length - 4)];
+      return (h[h.length - 1] - old) / old;
+    };
+    // Sell on a good profit, or when a share is sliding.
+    for (const id of Object.keys(p.stocks)) {
+      const shares = p.stocks[id];
+      const avg = p.stockCost[id] / shares;
+      const price = s.market[id].price;
+      if (price > avg * 1.25 || momentum(id) < -0.12) return { type: 'sellStock', player: idx, id, lots: shares / D.LOT };
+    }
+    // Buy a rising share with spare cash.
+    if (s.tradesThisTurn === 0 && p.cash > R * 2.5 && whim(s, idx, 11) < P.trader) {
+      const best = Object.keys(s.market).filter((id) => momentum(id) > 0).sort((a, b) => momentum(b) - momentum(a))[0];
+      if (best) {
+        const lotCost = s.market[best].price * D.LOT;
+        const lots = Math.min(3, Math.floor((p.cash - R * 2) / lotCost));
+        if (lots >= 1) return { type: 'buyStock', player: idx, id: best, lots };
+      }
+    }
+    return null;
+  }
+
   function districtWouldComplete(s, idx, i) {
     const lots = E.districtTiles[D.TILES[i].d];
     return lots.every((q) => q === i || s.land[q].owner === idx);
@@ -140,7 +190,16 @@
     const P = personality(s, idx);
     switch (E.getContext(s)) {
       case 'preRoll':
-        return chooseItem(s, idx) || { type: 'roll', player: idx };
+        return moneyMove(s, idx) || chooseItem(s, idx) || { type: 'roll', player: idx };
+      case 'lottery': {
+        const k = p.tickets.length;
+        if (p.cash - D.TICKET_PRICE > P.reserve && whim(s, idx, 20 + k) < P.gambler) {
+          let n = 1 + Math.floor(whim(s, idx, 30 + k) * D.LOTTERY_NUMBERS);
+          while (p.tickets.includes(n)) n = (n % D.LOTTERY_NUMBERS) + 1;
+          return { type: 'lotteryBuy', player: idx, number: n };
+        }
+        return { type: 'lotteryDone', player: idx };
+      }
       case 'decide': {
         const { type, tile: i } = s.pending;
         if (type === 'buy') {
@@ -157,7 +216,7 @@
         return { type: 'shopDone', player: idx };
       }
       case 'postMove':
-        return { type: 'endTurn', player: idx };
+        return moneyMove(s, idx) || { type: 'endTurn', player: idx };
       default:
         return null;
     }

@@ -33,7 +33,16 @@ function check(s, where) {
   if (s.spirits.length > D.SPIRITS_ON_BOARD) fail('too many spirits on the road');
   if (new Set(s.spirits.map((x) => x.pos)).size !== s.spirits.length) fail('two spirits on one tile');
   s.spirits.forEach((x) => { if (x.pos === 0 || x.pos === D.HOSPITAL || !D.SPIRITS[x.id]) fail('bad spirit placement'); });
+  if (s.lotteryPot < 0) fail('negative lottery pot');
+  Object.entries(s.market).forEach(([id, m]) => {
+    if (!(m.price >= D.STOCK_MIN)) fail(`bad price for ${id}`);
+    if (m.history.length > D.STOCK_HISTORY) fail('price history too long');
+  });
   s.players.forEach((p) => {
+    if (p.deposit < 0 || p.loan < 0) fail(`negative bank balance for ${p.name}`);
+    Object.entries(p.stocks).forEach(([id, n]) => { if (!(n > 0) || n % D.LOT) fail(`bad holding ${id} for ${p.name}`); });
+    if (p.tickets.length > D.TICKETS_PER_MONTH || new Set(p.tickets).size !== p.tickets.length) fail(`bad tickets for ${p.name}`);
+    if (p.bankrupt && (p.deposit || p.loan || Object.keys(p.stocks).length)) fail('bankrupt player still has money in the system');
     if (p.spirit && (p.spirit.days < 1 || p.spirit.days > D.SPIRIT_DAYS || !D.SPIRITS[p.spirit.id])) fail(`bad spirit on ${p.name}`);
     if (p.bankrupt && p.spirit && p.spirit.days > D.SPIRIT_DAYS) fail('spirit on bankrupt player');
   });
@@ -66,6 +75,8 @@ for (let g = 0; g < GAMES; g++) {
 console.log(`${GAMES} games: ${finished} finished (${byRounds} by round limit), avg ${Math.round(turns / Math.max(1, finished))} turns.`);
 console.log('wins by character:', wins);
 console.log('cards played by bots:', itemUses);
+const moneyKeys = ['deposit', 'withdraw', 'borrow', 'repay', 'interest', 'loanInterest', 'buyStock', 'sellStock', 'dividend', 'ticket', 'jackpot', 'noWinner', 'autoWithdraw', 'autoSellStock'];
+console.log('money events:', Object.fromEntries(moneyKeys.map((k) => [k, logCounts[k] || 0])));
 const pickKeys = ['spiritJoins', 'spiritLeaves', 'owlBlocks', 'mineFizzle', 'upgradeFree', 'snailRoll', 'mothBites', 'chimeAway', 'swapped', 'newMonth'];
 console.log('spirit events (last 250 log lines per game):', Object.fromEntries(pickKeys.map((k) => [k, logCounts[k] || 0])));
 if (finished < GAMES * 0.95) { console.error('Too many games did not finish.'); process.exit(1); }

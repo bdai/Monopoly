@@ -32,11 +32,23 @@ Open http://localhost:8765/fortune/ while the repo's dev server runs
     🦋 Money Moth (eats 5% of your cash each turn).
   - New cards: 🎐 Wind Chime sends any player's spirit away; 🔄 Spirit Swap trades
     spirits with another player. Bots steer toward good spirits and away from bad ones.
-- Can't pay? Your cheapest lots go to the bank at half value; if that's not
-  enough you're bankrupt. Last player standing wins, or the richest when the
-  day limit runs out.
+- **Bank:** pass or stop at 🏛️ City Bank (or Start) to deposit, withdraw,
+  borrow or repay. Savings earn 3% a month and are safe from taxes, audits,
+  moths and Share the Wealth. Loans cost 5% a month, up to 60% of your land value.
+- **Stock market:** six fictional companies whose prices move every day (news
+  and chance cards can make them soar or crash). Trade in lots of 100 shares on
+  your turn; dividends of 2% are paid at the start of each month. A ticker in the
+  side panel and a market screen with price charts show how they're doing.
+- **Lottery:** stop at the 🎟️ Lottery Kiosk to buy up to 3 numbers (1–20) a month
+  at $500 each. The draw is on the 1st; winners share the jackpot, otherwise it grows.
+- Bots bank, borrow, trade and gamble to their personality (Grandpa Zhou saves,
+  Fei gambles, Dr. Hu trades).
+- Can't pay? Savings are used first, then shares are sold, then your cheapest
+  lots go to the bank at half value; if that's not enough you're bankrupt.
+  Last player standing wins, or the richest when the day limit runs out.
 - English and Simplified Chinese, sound effects, keyboard shortcuts
-  (R roll, Y/N, E end turn, 1–6 cards, L language, S sound, ? help), and a
+  (R roll, Y/N, E end turn, 1–6 cards, B bank, M stocks, L language, S sound,
+  ? help), and a
   layout that fits 1024×768 TVs.
 
 ## Files
@@ -57,7 +69,7 @@ fortune/tests/sim.js      hundreds of all-bot games with invariant checks → no
 
 1. ~~First playable version~~ — done
 2. ~~Days and spirits~~ — done
-3. Money systems: bank deposits and interest, loans, a stock market, lottery draws
+3. ~~Money systems: bank deposits and interest, loans, a stock market, lottery draws~~ — done
 4. Movement: vehicles (1–3 dice), forks in the road, reverse / stay cards, a second map
 5. More cards: time bomb, cleaner robot, long-range strike, freeze, forced purchase, swap lots, disaster, alliance
 6. Facilities and spaces: big lots with facilities, research lab, jail, mystery house, mini-games
