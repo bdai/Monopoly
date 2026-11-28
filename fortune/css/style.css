@@ -73,13 +73,14 @@ kbd.hk {
 /* ---------- game layout ---------- */
 .game {
   --side: clamp(270px, 27vw, 380px);
-  --tile: min(calc((100vh - 20px) / 9), calc((100vw - var(--side) - 20px) / 11));
+  --cols: 11; --rows: 9;
+  --tile: min(calc((100vh - 20px) / var(--rows)), calc((100vw - var(--side) - 20px) / var(--cols)));
   display: grid; grid-template-columns: minmax(0, 1fr) var(--side); height: 100vh;
 }
 .board-wrap { display: flex; align-items: center; justify-content: center; padding: 10px; min-width: 0; }
 .board {
-  width: calc(var(--tile) * 11); height: calc(var(--tile) * 9);
-  display: grid; grid-template-columns: repeat(11, 1fr); grid-template-rows: repeat(9, 1fr); gap: 3px;
+  width: calc(var(--tile) * var(--cols)); height: calc(var(--tile) * var(--rows));
+  display: grid; grid-template-columns: repeat(var(--cols), 1fr); grid-template-rows: repeat(var(--rows), 1fr); gap: 3px;
   padding: 6px; border-radius: 18px; background: var(--grass);
   box-shadow: inset 0 0 0 4px #8cc152, 0 18px 40px rgba(0, 0, 0, 0.35);
 }
@@ -230,7 +231,7 @@ ul.rules li { margin-bottom: 6px; line-height: 1.45; }
 
 /* narrow screens: board on top, panel below */
 @media (max-width: 900px) {
-  .game { grid-template-columns: 1fr; height: auto; --tile: calc((100vw - 32px) / 11); }
+  .game { grid-template-columns: 1fr; height: auto; --tile: calc((100vw - 32px) / var(--cols)); }
   .side { border-left: 0; }
   .center { font-size: 11px; padding: 0.4em; }
   .brand-line { display: none; }
@@ -285,3 +286,17 @@ td.danger { color: var(--danger); }
 .ball.mine { background: var(--accent); color: #fff; opacity: 1; }
 .t-bank { background: #e8f8ef !important; }
 .t-lottery { background: #fff0f6 !important; }
+
+/* movement: forks, vehicles, maps */
+.fork-mark { position: absolute; top: 1px; right: 2px; z-index: 1; font-size: calc(var(--tile) * 0.19); font-family: var(--emoji); opacity: 0.9; }
+.t-garage { background: #eef2ff !important; }
+.vehicle-row { display: flex; align-items: center; gap: 0.5em; }
+.vehicle-row .label { margin: 0; }
+.vehicle-seg button { font-size: 0.85em; padding: 0.3em 0.6em; font-family: var(--font), var(--emoji); }
+.road-pick { display: flex; flex-direction: column; gap: 0.45em; width: 100%; max-width: 20em; }
+.road-btn { font-size: 1.05em; }
+.map-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.map-card { display: flex; flex-direction: column; gap: 4px; text-align: left; color: var(--ink); border: 3px solid transparent; border-radius: 14px; padding: 10px 14px; }
+.map-card b { font-size: 1.1rem; }
+.map-card span { font-weight: 500; color: var(--muted); font-size: 0.92rem; }
+.map-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px #fff inset; }

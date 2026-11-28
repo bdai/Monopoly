@@ -44,6 +44,7 @@
         { char: 'lily', isBot: true },
       ],
       maxRounds: 30,
+      map: 'classic',
     },
   };
 
@@ -57,7 +58,9 @@
   const money = (n) => `${I.lang === 'zh' ? '¥' : '$'}${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
   const charOf = (idx) => D.CHARACTERS[app.s.players[idx].char];
   const pname = (idx) => t(charOf(idx).name);
-  const tileName = (i) => t(D.TILES[i].name);
+  const M = () => E.mapOf(app.s);
+  const tileName = (i) => t(M().tiles[i].name);
+  const vehicleName = (v) => `${D.VEHICLES[v].icon} ${esc(t(D.VEHICLES[v].name))}`;
   const itemName = (id) => t(D.ITEMS[id].name);
 
   const spiritName = (id) => `${D.SPIRITS[id].icon} ${esc(t(D.SPIRITS[id].name))}`;
@@ -77,7 +80,7 @@
   function richText(text, d, st) {
     return esc(text)
       .replace(/\{m:(\d+)\}/g, (_, n) => `<b class="money">${money(+n)}</b>`)
-      .replace(/\{d\}/g, d ? `<b>${esc(t(D.DISTRICTS[d].name))}</b>` : '')
+      .replace(/\{d\}/g, d ? `<b>${esc(t(M().districts[d].name))}</b>` : '')
       .replace(/\{s\}/g, st ? `<b>${stockName(st)}</b>` : '');
   }
 
@@ -94,6 +97,7 @@
     if ('ch' in a) return richText(t(D.CHANCE.find((c) => c.id === a.ch).text), null, a.st);
     if ('nw' in a) return richText(t(D.NEWS.find((c) => c.id === a.nw).text), a.d, a.st);
     if ('st' in a) return `<b>${stockName(a.st)}</b>`;
+    if ('v' in a) return `<b>${vehicleName(a.v)}</b>`;
     return '';
   }
   const fmtLog = (entry) => tr(`log.${entry.k}`, ...entry.a.map(fmtArg));
@@ -113,7 +117,7 @@
   function loadSaved() {
     try {
       const s = JSON.parse(store.get(SAVE_KEY) || 'null');
-      return s && s.version === 1 && s.phase !== 'gameOver' ? s : null;
+      return s && s.version === 2 && D.MAPS[s.map] && s.phase !== 'gameOver' ? s : null;
     } catch (e) {
       return null;
     }
@@ -129,14 +133,14 @@
   }
 
   function perform(action, fromBot) {
-    const animate = action.type === 'roll' && !reducedMotion();
+    const animate = (action.type === 'roll' || action.type === 'chooseRoad') && !reducedMotion();
     const before = animate ? JSON.parse(JSON.stringify(app.s)) : null;
     const r = E.dispatch(app.s, action);
     if (!r.ok) return r;
     app.target = null;
     save();
     const events = app.s.events.slice();
-    if (animate) playRoll(before, fromBot, events);
+    if (animate) playRoll(before, fromBot, events, action.type === 'roll');
     else {
       if (action.type === 'roll') SFX.play('dice', 300);
       react(events);
@@ -185,16 +189,18 @@
   const pipsHTML = (n) => Array.from({ length: 9 }, (_, k) => `<i class="${PIPS[n] && PIPS[n].includes(k) ? 'pip' : ''}"></i>`).join('');
   const dieHTML = (n) => `<div class="die">${pipsHTML(n)}</div>`;
 
-  async function playRoll(before, fromBot, events) {
+  async function playRoll(before, fromBot, events, withDice) {
     const real = app.s;
     const tm = TIMING[fromBot ? app.speed : app.speed === 'slow' ? 'slow' : 'normal'];
     const view = before;
     app.s = view;
-    app.anim = { phase: 'dice', mover: view.current, hop: null };
+    app.anim = { phase: withDice ? 'dice' : 'move', mover: view.current, hop: null };
     render();
     try {
-      SFX.play('dice', tm.dice);
-      await rollDice(real.dice, tm.dice);
+      if (withDice && real.dice.length) {
+        SFX.play('dice', tm.dice);
+        await rollDice(real.dice, tm.dice);
+      }
       view.dice = real.dice;
       app.anim.phase = 'move';
       for (const m of real.moves) {
@@ -302,6 +308,9 @@
         <h2>${tr('players')} <small>${st.players.length} / 4</small></h2>
         <div class="setup-players">${rows}</div>
         <button class="ghost" data-act="setup-add" ${st.players.length >= 4 ? 'disabled' : ''}>${tr('addPlayer')}</button>
+        <h2>${tr('mapLabel')}</h2>
+        <div class="map-pick">${Object.values(D.MAPS).map((m) => `<button class="map-card ${st.map === m.id ? 'on' : ''}" data-act="setup-map" data-map="${m.id}">
+          <b>${esc(t(m.name))}</b><span>${esc(t(m.desc))}</span></button>`).join('')}</div>
         <h2>${tr('length')}</h2>
         <div class="seg length-seg">${lengths.map((n) => `<button class="${st.maxRounds === n ? 'on' : ''}" data-act="setup-length" data-n="${n}">${n ? tr('rounds', n) : tr('untilOne')}</button>`).join('')}</div>
         <button class="primary big" data-act="setup-start">${tr('start')}</button>
@@ -310,7 +319,7 @@
 
   function startGame() {
     const st = app.setup;
-    app.s = E.createGame({ players: st.players.map((p) => ({ char: p.char, name: '', isBot: p.isBot })), maxRounds: st.maxRounds });
+    app.s = E.createGame({ players: st.players.map((p) => ({ char: p.char, name: '', isBot: p.isBot })), maxRounds: st.maxRounds, map: st.map });
     app.view = 'game';
     app.modal = null;
     app.target = null;
@@ -323,25 +332,27 @@
 
   function tileHTML(i) {
     const s = app.s;
-    const tl = D.TILES[i];
-    const [c, r] = D.PATH[i];
+    const tl = M().tiles[i];
+    const [c, r] = tl.at;
     const L = s.land[i];
     const classes = ['tile', `t-${tl.type}`];
     let style = `grid-column:${c + 1};grid-row:${r + 1};`;
     let band = '';
     let sub = '';
     if (tl.type === 'land') {
-      style += `--dc:${D.DISTRICTS[tl.d].color};`;
+      style += `--dc:${M().districts[tl.d].color};`;
       band = `<div class="band"><span class="icon">${tl.icon}</span>${L.level ? `<span class="lvl">${D.LEVELS[L.level].icon}</span>` : ''}</div>`;
       if (L.owner !== null) {
         classes.push('owned');
         style += `--oc:${charOf(L.owner).color};`;
         sub = `<span class="sub toll">${money(E.toll(s, i))}</span>`;
       } else {
-        sub = `<span class="sub">${money(E.price(i))}</span>`;
+        sub = `<span class="sub">${money(E.price(s, i))}</span>`;
       }
     }
     if (app.target && app.target.kind === 'tile' && app.target.options.includes(i)) classes.push('target');
+    if (forkChoice() && s.pending.options.includes(i)) classes.push('target');
+    const fork = M().next[i].length > 1 ? `<span class="fork-mark" title="${esc(tr('forkTitle'))}">🔀</span>` : '';
     if (s.lastLanded === i) classes.push('landed');
     const tokens = s.players
       .map((p, k) => (p.bankrupt || p.pos !== i ? '' : `<span class="token ${app.anim && app.anim.hop === k ? 'hop' : ''}" style="--pc:${charOf(k).color}" title="${esc(pname(k))}">${charOf(k).icon}${p.spirit ? `<span class="tsp">${D.SPIRITS[p.spirit.id].icon}</span>` : ''}</span>`))
@@ -358,14 +369,34 @@
           <span class="name">${esc(tileName(i))}</span>
           ${sub}
         </div>
-        ${ownerBadge}${block}${spiritOn}
+        ${ownerBadge}${block}${fork}${spiritOn}
         ${tokens ? `<div class="tokens">${tokens}</div>` : ''}
       </div>`;
   }
 
   function diceHTML(d) {
-    if (!d) return '<div class="dice idle"><div class="die"></div><div class="die"></div></div>';
+    if (!d || !d.length) return `<div class="dice idle">${'<div class="die"></div>'.repeat(E.diceCount(app.s, app.s.current))}</div>`;
     return `<div class="dice">${d.map(dieHTML).join('')}</div>`;
+  }
+
+  /** Is the human whose turn it is standing at a fork, choosing a road? */
+  function forkChoice() {
+    const s = app.s;
+    return s && s.phase === 'fork' && !app.anim && !s.players[s.current].isBot;
+  }
+
+  /** An arrow pointing from tile a to tile b on the grid. */
+  function arrow(a, b) {
+    const [x1, y1] = M().tiles[a].at;
+    const [x2, y2] = M().tiles[b].at;
+    if (Math.abs(x2 - x1) >= Math.abs(y2 - y1)) return x2 > x1 ? '➡️' : '⬅️';
+    return y2 > y1 ? '⬇️' : '⬆️';
+  }
+
+  function vehicleSeg(idx) {
+    const p = app.s.players[idx];
+    return `<div class="vehicle-row"><span class="label">${tr('vehicleLabel')} <kbd class="hk">V</kbd></span>
+      <div class="seg vehicle-seg">${p.garage.map((v) => `<button class="${p.vehicle === v ? 'on' : ''}" data-act="vehicle" data-v="${v}" title="${esc(t(D.VEHICLES[v].name))}">${D.VEHICLES[v].icon} ${tr('diceN', D.VEHICLES[v].dice)}</button>`).join('')}</div></div>`;
   }
 
   /* ----- center panel ----- */
@@ -390,7 +421,8 @@
     const name = `<b>${D.ITEMS[tg.item].icon} ${esc(itemName(tg.item))}</b>`;
     let body = '';
     if (tg.kind === 'value') {
-      body = `<p>${tr('chooseValue')}</p><div class="row wrap">${Array.from({ length: 11 }, (_, k) => k + 2).map((v) => `<button class="num" data-act="target-value" data-v="${v}">${v}</button>`).join('')}</div>`;
+      const [lo, hi] = E.remoteRange(app.s, app.s.current);
+      body = `<p>${tr('chooseValue')}</p><div class="row wrap">${Array.from({ length: hi - lo + 1 }, (_, k) => k + lo).map((v) => `<button class="num" data-act="target-value" data-v="${v}">${v}</button>`).join('')}</div>`;
     } else if (tg.kind === 'player') {
       body = `<p>${tr('choosePlayer', name)}</p><div class="row wrap">${tg.options.map((i) => `<button data-act="target-player" data-p="${i}">${ptag(i)}</button>`).join('')}</div>`;
     } else {
@@ -452,25 +484,30 @@
         const notes = [];
         if (p.turtle > 0) notes.push(tr('turtleNow'));
         if (p.remote) notes.push(tr('remoteReady', p.remote));
+        if (p.stay) notes.push(tr('stayReady'));
+        if (p.dir < 0) notes.push(tr('reversedNote'));
         panel = `${notes.map((n) => `<p class="note">${n}</p>`).join('')}
           <button class="primary big" data-act="roll">${tr('roll')} <kbd class="hk">R</kbd></button>
+          ${p.garage.length > 1 ? vehicleSeg(idx) : ''}
           ${moneyButtons()}
           ${handHTML(idx)}`;
         break;
       }
       case 'decide': {
         const { type, tile: i } = s.pending;
-        if (type === 'buy') {
-          panel = `<p class="question">${tr('buyQ', `<b>${D.TILES[i].icon} ${esc(tileName(i))}</b>`, `<b class="money">${money(E.price(i))}</b>`)}</p>`;
+        if (type === 'car') {
+          panel = `<p class="question">${tr('carQ', `<b>${vehicleName('car')}</b>`, `<b class="money">${money(D.VEHICLES.car.price)}</b>`)}</p>`;
+        } else if (type === 'buy') {
+          panel = `<p class="question">${tr('buyQ', `<b>${M().tiles[i].icon} ${esc(tileName(i))}</b>`, `<b class="money">${money(E.price(s, i))}</b>`)}</p>`;
         } else {
           const lv = s.land[i].level + 1;
-          const after = Math.round(E.price(i) * D.TOLL[lv] * (E.toll(s, i) / (E.price(i) * D.TOLL[lv - 1])) / 10) * 10;
+          const after = Math.round(E.price(s, i) * D.TOLL[lv] * (E.toll(s, i) / (E.price(s, i) * D.TOLL[lv - 1])) / 10) * 10;
           const cost = E.upgradeCostFor(s, idx, i);
           panel = `<p class="question">${tr('upgradeQ', `<b>${D.LEVELS[lv].icon} ${esc(t(D.LEVELS[lv].name))}</b>`, `<b>${esc(tileName(i))}</b>`, `<b class="money">${cost ? money(cost) : tr('freeCost')}</b>`)}</p>
             <p class="hint">${tr('tollNow', money(E.toll(s, i)), money(after))}</p>`;
         }
         panel += `<div class="row">
-          <button class="primary" data-act="yes">${type === 'buy' ? tr('buy') : tr('build')} <kbd class="hk">Y</kbd></button>
+          <button class="primary" data-act="yes">${type === 'upgrade' ? tr('build') : tr('buy')} <kbd class="hk">Y</kbd></button>
           <button data-act="no">${tr('skip')} <kbd class="hk">N</kbd></button></div>`;
         break;
       }
@@ -483,6 +520,13 @@
             </button>`).join('')}</div>
           ${full ? `<p class="hint">${tr('handFullShort')}</p>` : ''}
           <button class="primary" data-act="shop-done">${tr('shopDone')} <kbd class="hk">E</kbd></button>`;
+        break;
+      }
+      case 'fork': {
+        const { left, options } = s.pending;
+        panel = `<p class="question">${tr('forkQ', left)}</p>
+          <div class="road-pick">${options.map((o, k) => `<button class="primary road-btn" data-act="road" data-i="${o}">${arrow(p.pos, o)} ${esc(tileName(o))} <kbd class="hk">${k + 1}</kbd></button>`).join('')}</div>
+          <p class="hint">${tr('forkHint')}</p>`;
         break;
       }
       case 'postMove':
@@ -515,6 +559,7 @@
       if (p.hospital > 0) status.push(tr('inHospitalShort', p.hospital));
       if (p.turtle > 0) status.push(`🐢 ${p.turtle}`);
       if (p.remote) status.push(`🎲 ${p.remote}`);
+      if (p.dir < 0) status.push(`<span title="${esc(tr('reversed'))}">↩️</span>`);
       const sp = p.spirit ? `<span class="spchip ${D.SPIRITS[p.spirit.id].good ? 'good' : 'bad'}" title="${esc(t(D.SPIRITS[p.spirit.id].desc))}">${spiritName(p.spirit.id)} · ${tr('spiritDays', p.spirit.days)}</span>` : '';
       const b = app.bubbles[idx];
       const bubble = b && b.until > now ? `<div class="bubble">${esc(b.text)}</div>` : '';
@@ -528,6 +573,7 @@
           </div>
           ${p.bankrupt ? '' : `<div class="pmeta">
             ${p.isBot ? `<span class="tag">${tr('BOT')}</span>` : ''}
+            <span title="${esc(t(D.VEHICLES[p.vehicle].name))}">${D.VEHICLES[p.vehicle].icon}</span>
             <span title="${tr('points')}">⭐ ${p.points}</span>
             <span title="${tr('cards')}">🃏 ${p.items.length}</span>
             <span title="${esc(tr('netNote'))}">${tr('worth', money(E.netWorth(s, idx)))}</span>
@@ -549,16 +595,17 @@
 
   function renderGame() {
     const s = app.s;
-    const tiles = D.TILES.map((_, i) => tileHTML(i)).join('');
-    const deco = D.DECO.map(([c, r, icon]) => `<div class="deco" style="grid-column:${c + 1};grid-row:${r + 1}">${icon}</div>`).join('');
+    const m = M();
+    const tiles = m.tiles.map((_, i) => tileHTML(i)).join('');
+    const deco = m.deco.map(([c, r, icon]) => `<div class="deco" style="grid-column:${c + 1};grid-row:${r + 1}">${icon}</div>`).join('');
     const logItems = s.log.slice(-100).reverse().map((l) => `<li>${fmtLog(l)}</li>`).join('');
     const otherLang = Object.keys(I.LANGS).find((c) => c !== I.lang);
     root.innerHTML = `
-      <div class="game ${app.target && app.target.kind === 'tile' ? 'targeting' : ''}">
+      <div class="game ${(app.target && app.target.kind === 'tile') || forkChoice() ? 'targeting' : ''}" style="--cols:${m.cols};--rows:${m.rows}">
         <main class="board-wrap">
           <div class="board ${app.anim ? 'animating' : ''}">
             ${deco}${tiles}
-            <section class="center">${centerHTML()}</section>
+            <section class="center" style="grid-column:${m.center[0]}/${m.center[1]};grid-row:${m.center[2]}/${m.center[3]}">${centerHTML()}</section>
           </div>
         </main>
         <aside class="side">
@@ -602,25 +649,27 @@
 
   function tileModal(i) {
     const s = app.s;
-    const tl = D.TILES[i];
+    const tl = M().tiles[i];
     const foot = `<div class="modal-foot"><button data-act="close">${tr('close')}</button></div>`;
     const waiting = s.spirits.find((x) => x.pos === i);
     const spiritNote = waiting ? `<p class="note">${tr('spiritHere', spiritName(waiting.id), D.SPIRIT_DAYS)}<br><span class="hint">${esc(t(D.SPIRITS[waiting.id].desc))}</span></p>` : '';
-    const block = spiritNote + (s.blocks[i] ? `<p class="note">${tr('blockHere', `${D.ITEMS[s.blocks[i]].icon} ${esc(itemName(s.blocks[i]))}`)}</p>` : '');
+    const forkNote = M().next[i].length > 1 ? `<p class="note">🔀 ${tr('forkTitle')}: ${M().next[i].map((o) => esc(tileName(o))).join(' / ')}</p>` : '';
+    const block = spiritNote + forkNote + (s.blocks[i] ? `<p class="note">${tr('blockHere', `${D.ITEMS[s.blocks[i]].icon} ${esc(itemName(s.blocks[i]))}`)}</p>` : '');
     if (tl.type !== 'land') {
-      const help = tr(`tileHelp.${tl.type}`, tl.type === 'start' ? money(D.SALARY) : tl.type === 'points' ? D.POINTS_TILE : D.HOSPITAL_TURNS);
+      const arg = { start: money(D.SALARY), points: D.POINTS_TILE, garage: money(D.VEHICLES.car.price) }[tl.type];
+      const help = tr(`tileHelp.${tl.type}`, arg === undefined ? D.HOSPITAL_TURNS : arg);
       return `<div class="tile-head"><span class="big-icon">${tl.icon}</span><h3>${esc(tileName(i))}</h3></div>
         <div class="modal-body"><p>${help}</p>${block}</div>${foot}`;
     }
     const L = s.land[i];
-    const dist = D.DISTRICTS[tl.d];
-    const rows = D.LEVELS.map((lv, k) => `<tr class="${L.level === k ? 'cur' : ''}"><td>${lv.icon || '▫️'} ${esc(t(lv.name))}</td><td>${money(Math.round(E.price(i) * D.TOLL[k] / 10) * 10)}</td></tr>`).join('');
+    const dist = M().districts[tl.d];
+    const rows = D.LEVELS.map((lv, k) => `<tr class="${L.level === k ? 'cur' : ''}"><td>${lv.icon || '▫️'} ${esc(t(lv.name))}</td><td>${money(Math.round(E.price(s, i) * D.TOLL[k] / 10) * 10)}</td></tr>`).join('');
     return `<div class="tile-head land" style="--dc:${dist.color}"><span class="big-icon">${tl.icon}</span>
         <div><span class="kicker">${tr('district', esc(t(dist.name)))}</span><h3>${esc(tileName(i))}</h3></div></div>
       <div class="modal-body">
         <table class="facts">
-          <tr><td>${tr('price')}</td><td>${money(E.price(i))}</td></tr>
-          <tr><td>${tr('upgradeCost')}</td><td>${money(E.upgradeCost(i))}</td></tr>
+          <tr><td>${tr('price')}</td><td>${money(E.price(s, i))}</td></tr>
+          <tr><td>${tr('upgradeCost')}</td><td>${money(E.upgradeCost(s, i))}</td></tr>
           <tr><td>${tr('owner')}</td><td>${L.owner === null ? tr('nobody') : ptag(L.owner)}</td></tr>
           <tr><td>${tr('level')}</td><td>${D.LEVELS[L.level].icon} ${esc(t(D.LEVELS[L.level].name))}</td></tr>
           ${L.owner !== null ? `<tr><td>${tr('currentToll')}</td><td><b>${money(E.toll(s, i))}</b></td></tr>` : ''}
@@ -771,6 +820,9 @@
     },
     'setup-remove': (el) => { app.setup.players.splice(+el.dataset.i, 1); render(); },
     'setup-length': (el) => { app.setup.maxRounds = +el.dataset.n; render(); },
+    'setup-map': (el) => { app.setup.map = el.dataset.map; render(); },
+    vehicle: (el) => act({ type: 'setVehicle', vehicle: el.dataset.v }),
+    road: (el) => act({ type: 'chooseRoad', tile: +el.dataset.i }),
     'setup-start': startGame,
     resume: () => {
       app.s = loadSaved();
@@ -798,6 +850,10 @@
       const i = +el.dataset.i;
       if (app.target && app.target.kind === 'tile') {
         if (app.target.options.includes(i)) useOn({ tile: i });
+        return;
+      }
+      if (forkChoice()) {
+        if (app.s.pending.options.includes(i)) act({ type: 'chooseRoad', tile: i });
         return;
       }
       app.modal = { type: 'tile', i };
@@ -867,7 +923,11 @@
       else if (key === 'e') done = press('[data-act="endTurn"]') || press('[data-act="shop-done"]') || press('[data-act="lottery-done"]');
       else if (key === 'b') done = press('.center [data-act="bank"]');
       else if (key === 'm') done = press('.center [data-act="market"]') || press('.ticker');
-      else if (/^[1-9]$/.test(key)) done = press(`.hand [data-k="${+key - 1}"]`);
+      else if (key === 'v') {
+        const btns = [...root.querySelectorAll('.vehicle-seg button')];
+        const on = btns.findIndex((b) => b.classList.contains('on'));
+        if (btns.length > 1) { btns[(on + 1) % btns.length].click(); done = true; }
+      } else if (/^[1-9]$/.test(key)) done = press(`.road-pick .road-btn:nth-child(${key})`) || press(`.hand [data-k="${+key - 1}"]`);
     }
     if (done) e.preventDefault();
   });

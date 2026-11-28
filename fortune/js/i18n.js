@@ -26,6 +26,7 @@
     rounds: ['{0} days', '{0} 天'],
     untilOne: ['Until one player is left', '直到只剩一位玩家'],
     start: ['Start game', '开始游戏'],
+    mapLabel: ['Map', '地图'],
     language: ['Language', '语言'],
 
     // game
@@ -45,6 +46,15 @@
     thinking: ['🤖 {0} is thinking…', '🤖 {0} 正在思考…'],
     roll: ['🎲 Roll dice', '🎲 掷骰子'],
     remoteReady: ['Remote dice set to {0}', '遥控骰子已设为 {0} 点'],
+    stayReady: ['⏸️ Stay Put: you won\'t move this turn', '⏸️ 停留卡：本回合原地不动'],
+    reversedNote: ['↩️ You are walking the other way round', '↩️ 你正在往反方向走'],
+    vehicleLabel: ['Ride', '交通工具'],
+    diceN: ['{0} 🎲', '{0} 🎲'],
+    forkQ: ['A fork in the road! {0} more steps. Which way?', '岔路口！还要走 {0} 步，走哪条路？'],
+    forkHint: ['You can also click a flashing tile.', '也可以直接点击闪烁的格子。'],
+    carQ: ['Buy a {0} for {1}? You roll 3 dice with it, but a landmine will wreck it.', '花 {1} 买一辆{0}吗？开车掷 3 颗骰子，但踩到地雷车会报废。'],
+    reversed: ['walking backwards', '反方向'],
+    forkTitle: ['Fork: choose your road here', '岔路口：在这里选择走哪条路'],
     turtleNow: ['🐢 Turtle: only 1 step this turn', '🐢 乌龟状态：本回合只走 1 步'],
     yourCards: ['Your cards (play before rolling)', '你的道具卡（掷骰前使用）'],
     noCards: ['No cards. Visit a 🛒 shop or 🎁 gift box.', '没有道具卡。去 🛒 道具店或 🎁 礼物盒看看吧。'],
@@ -146,6 +156,7 @@
       news: ['A headline that affects everyone.', '影响所有人的新闻。'],
       tax: ['Pay 10% of your cash.', '缴纳 10% 的现金。'],
       hospital: ['Landmine victims rest here for {0} turns. Visitors are fine.', '踩到地雷的人在此住院 {0} 回合。路过没事。'],
+      garage: ['Stop here to buy a 🚗 car ({0}). With a car you roll 3 dice instead of 2. You can still choose to ride your scooter or walk.', '停在这里可以买一辆 🚗 汽车（{0}）。开车掷 3 颗骰子，而不是 2 颗。你也可以照样骑摩托车或步行。'],
       park: ['A peaceful rest. Nothing happens.', '安静休息，什么也不会发生。'],
     },
 
@@ -158,7 +169,10 @@
     gotIt: ['Got it', '知道了'],
     rulesList: [
       [
-        'Roll two dice and move along the road. Pass Start to collect {0}.',
+        'Roll the dice and move along the road. Pass Start to collect {0}.',
+        'Choose how to travel before rolling: 🚶 walk (1 die), 🛵 scooter (2 dice), or a 🚗 car (3 dice) bought at the Car Dealer. A landmine wrecks your car.',
+        'At a fork (🔀) you choose which road to take. Shortcuts are quicker, but some skip Start.',
+        'A ↩️ U-Turn card turns any player around; ⏸️ Stay Put keeps you on your tile for another go.',
         'Land on an empty lot to buy it. Land on your own lot again to build one level higher, from a cottage up to a skyscraper.',
         "Land on someone else's lot and pay their toll. Owning several lots in one district raises the toll. Owners in hospital can't collect.",
         'Play item cards before rolling. Get them from 🎁 gift boxes, ⭐ points and the 🛒 shop.',
@@ -169,7 +183,10 @@
         'The last player left wins — or, with a day limit, the richest player when time runs out.',
       ],
       [
-        '掷两颗骰子沿着大道前进。经过起点领取 {0}。',
+        '掷骰子沿着大道前进。经过起点领取 {0}。',
+        '掷骰前选择交通方式：🚶 步行（1 颗骰子）、🛵 摩托车（2 颗）或在汽车行买的 🚗 汽车（3 颗）。踩到地雷汽车会报废。',
+        '在岔路口（🔀）可以选择走哪条路。近路更快，但有些会绕过起点。',
+        '↩️ 转向卡可以让任何玩家掉头；⏸️ 停留卡让你留在原地再触发一次。',
         '停在空地上可以买下它。再次停在自己的地上可以加盖一级，从小屋一直盖到摩天楼。',
         '停在别人的地上要付过路费。在同一区域拥有多块地，过路费会更高。主人住院时收不到过路费。',
         '掷骰前可以使用道具卡。道具卡来自 🎁 礼物盒、⭐ 点券和 🛒 道具店。',
@@ -182,15 +199,20 @@
     ],
     keysTitle: ['Keyboard', '键盘'],
     keysList: [
-      ['R / Space: roll · Y / N: yes / no · E: end turn · 1–6: play a card · B: bank · M: stocks · Esc: cancel · L: language · S: sound · ?: help',
-        'R / 空格：掷骰 · Y / N：是 / 否 · E：结束回合 · 1–6：使用道具卡 · B：银行 · M：股市 · Esc：取消 · L：语言 · S：声音 · ?：帮助'],
+      ['R / Space: roll · V: change vehicle · 1–2: pick a road at a fork · Y / N: yes / no · E: end turn · 1–6: play a card · B: bank · M: stocks · Esc: cancel · L: language · S: sound · ?: help',
+        'R / 空格：掷骰 · V：换交通工具 · 1–2：在岔路口选路 · Y / N：是 / 否 · E：结束回合 · 1–6：使用道具卡 · B：银行 · M：股市 · Esc：取消 · L：语言 · S：声音 · ?：帮助'],
     ],
 
     // errors
     errors: {
       'No such card.': ['No such card.', '没有这张卡。'],
       'This card works automatically.': ['This card works automatically.', '这张卡会自动生效。'],
-      'Choose a number from 2 to 12.': ['Choose a number from 2 to 12.', '请选择 2 到 12 之间的数字。'],
+      'Choose a number your dice can roll.': ['Choose a number your dice can roll.', '请选择骰子能掷出的点数。'],
+      'You are already staying put.': ['You are already staying put.', '你已经用过停留卡了。'],
+      'There is no fork here.': ['There is no fork here.', '这里没有岔路。'],
+      'Choose one of the roads.': ['Choose one of the roads.', '请选择其中一条路。'],
+      'Choose your vehicle before rolling.': ['Choose your vehicle before rolling.', '请在掷骰前选择交通工具。'],
+      'You do not own that vehicle.': ['You do not own that vehicle.', '你没有这种交通工具。'],
       'Choose one of the highlighted tiles.': ['Choose one of the highlighted tiles.', '请选择高亮的格子。'],
       'Choose another player.': ['Choose another player.', '请选择另一位玩家。'],
       'Not enough points.': ['Not enough points.', '点券不足。'],
@@ -200,6 +222,12 @@
     // log
     log: {
       gameStart: ['The game begins! Everyone starts with one item card.', '游戏开始！每人先获得一张道具卡。'],
+      takesRoad: ['{0} takes the road to {1}.', '{0} 选择走向{1}的路。'],
+      vehicle: ['{0} switches to {1}.', '{0} 换成了{1}。'],
+      buyCar: ['{0} buys a 🚗 car for {1}. Three dice from now on!', '{0} 花 {1} 买了一辆 🚗 汽车，从此掷 3 颗骰子！'],
+      carWrecked: ["{0}'s car is wrecked by the blast. Back to the scooter.", '{0} 的汽车被炸毁了，只好骑回摩托车。'],
+      turnsAround: ['{0} turns around and will walk the other way.', '{0} 掉头了，接下来往反方向走。'],
+      stays: ['{0} stays put.', '{0} 原地不动。'],
       turnOf: ["— {0}'s turn —", '—— 轮到 {0} ——'],
       rolls: ['{0} rolls {1}.', '{0} 掷出 {1} 点。'],
       remoteRoll: ['{0} rolls {1} with the remote dice.', '{0} 用遥控骰子掷出 {1} 点。'],

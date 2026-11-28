@@ -10,11 +10,16 @@
   const isNode = typeof module !== 'undefined' && module.exports;
   const D = isNode ? require('./data.js') : root.FR.Data;
   const E = isNode ? require('./engine.js') : root.FR.Engine;
-  const N = D.TILES.length;
 
-  // Chance of each 2-dice total (2..12).
-  const ODDS = {};
-  for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) ODDS[a + b] = (ODDS[a + b] || 0) + 1 / 36;
+  // ODDS[n][total]: chance of each total when rolling n dice.
+  const ODDS = { 1: {} };
+  for (let f = 1; f <= 6; f++) ODDS[1][f] = 1 / 6;
+  for (let n = 2; n <= 3; n++) {
+    ODDS[n] = {};
+    Object.entries(ODDS[n - 1]).forEach(([t, pr]) => {
+      for (let f = 1; f <= 6; f++) ODDS[n][+t + f] = (ODDS[n][+t + f] || 0) + pr / 6;
+    });
+  }
 
   const personality = (s, idx) => D.CHARACTERS[s.players[idx].char].ai;
 
@@ -24,12 +29,12 @@
   /** How good it would be for `idx` to end a move on tile `i`, in rough money terms. */
   function tileScore(s, idx, i, P) {
     const p = s.players[idx];
-    const t = D.TILES[i];
+    const t = E.tile(s, i);
     switch (t.type) {
       case 'land': {
         const L = s.land[i];
-        if (L.owner === null) return p.cash - E.price(i) >= P.reserve ? E.price(i) * 0.5 : 0;
-        if (L.owner === idx) return L.level < D.MAX_LEVEL ? E.upgradeCost(i) * 0.6 : 0;
+        if (L.owner === null) return p.cash - E.price(s, i) >= P.reserve ? E.price(s, i) * 0.5 : 0;
+        if (L.owner === idx) return L.level < D.MAX_LEVEL ? E.upgradeCost(s, i) * 0.6 : 0;
         if (s.players[L.owner].hospital > 0 || p.items.includes('freepass')) return 0;
         return -E.toll(s, i);
       }
@@ -37,6 +42,7 @@
       case 'points': return 250;
       case 'shop': return p.points >= 20 ? 200 : 0;
       case 'tax': return -p.cash * D.TAX_RATE;
+      case 'garage': return P.drives && !p.garage.includes('car') && p.cash - D.VEHICLES.car.price > P.reserve ? 600 : 0;
       default: return 0;
     }
   }
@@ -44,19 +50,29 @@
   /** What picking up a spirit is worth (the last one passed is the one that stays). */
   const spiritValue = (id) => (D.SPIRITS[id].good ? 1500 : -1500);
 
-  /** Score of rolling `steps`: the tile reached, any spirit picked up on the way, and mines. */
-  function rollScore(s, idx, steps, P) {
-    const pos = s.players[idx].pos;
-    const owl = s.players[idx].spirit && s.players[idx].spirit.id === 'owl';
-    let spirit = 0;
-    for (let k = 1; k <= steps; k++) {
-      const i = (pos + k) % N;
-      const sp = s.spirits.find((x) => x.pos === i);
-      if (sp) spirit = spiritValue(sp.id);
-      if (s.blocks[i] === 'mine' && !owl) return -4000 + spirit;
-      if (s.blocks[i] === 'roadblock') return tileScore(s, idx, i, P) + spirit;
+  /** Score of one route: the tile reached, salary, the last spirit passed, and mines. */
+  function routeScore(s, idx, r, P) {
+    let score = r.stop === 'mine' ? -4000 : tileScore(s, idx, r.end, P);
+    if (r.path.includes(0)) score += D.SALARY;
+    for (let k = r.path.length - 1; k >= 0; k--) {
+      const sp = s.spirits.find((x) => x.pos === r.path[k]);
+      if (sp) { score += spiritValue(sp.id); break; }
     }
-    return tileScore(s, idx, (pos + steps) % N, P) + spirit;
+    return score;
+  }
+
+  /** Best score reachable by moving `steps` (choosing the best road at every fork). */
+  function rollScore(s, idx, steps, P, dir, first) {
+    const d = dir === undefined ? s.players[idx].dir : dir;
+    return Math.max(...E.routes(s, idx, steps, d, first).map((r) => routeScore(s, idx, r, P)));
+  }
+
+  /** Expected score of this player's next roll, facing `dir`, rolling `n` dice. */
+  function expectedRoll(s, idx, P, dir, n) {
+    const p = s.players[idx];
+    if (p.turtle > 0) return rollScore(s, idx, 1, P, dir);
+    if (p.remote) return rollScore(s, idx, p.remote, P, dir);
+    return Object.entries(ODDS[n]).reduce((sum, [t, pr]) => sum + pr * rollScore(s, idx, +t, P, dir), 0);
   }
 
   const hasGood = (s, i) => s.players[i].spirit && D.SPIRITS[s.players[i].spirit.id].good;
@@ -87,16 +103,27 @@
       const target = E.itemTargets(s, idx, 'chime').find((i) => i !== idx && hasGood(s, i) && !shielded(s, i));
       if (target !== undefined && keen(8)) return use('chime', { player: target });
     }
+    const n = E.diceCount(s, idx);
+    const expected = expectedRoll(s, idx, P, p.dir, n);
+    // Stay Put: the tile I'm on is worth more than wherever the dice send me.
+    if (has('stay') && !p.stay && tileScore(s, idx, p.pos, P) - expected > 800) return use('stay');
     // Remote dice: steer onto a good tile or away from a costly one.
     if (has('remote')) {
-      let expected = 0;
-      let best = 2;
-      for (let t = 2; t <= 12; t++) {
-        const sc = rollScore(s, idx, t, P);
-        expected += ODDS[t] * sc;
-        if (sc > rollScore(s, idx, best, P)) best = t;
-      }
+      const [lo, hi] = E.remoteRange(s, idx);
+      let best = lo;
+      for (let t = lo; t <= hi; t++) if (rollScore(s, idx, t, P) > rollScore(s, idx, best, P)) best = t;
       if (rollScore(s, idx, best, P) - expected > 1500) return use('remote', { value: best });
+    }
+    // U-Turn: turn myself around if the road behind is much better,
+    // or turn a rival around if that sends them somewhere worse.
+    if (has('uturn')) {
+      if (expectedRoll(s, idx, P, -p.dir, n) - expected > 1500) return use('uturn', { player: idx });
+      if (!shielded(s, rival) && keen(9)) {
+        const RP = personality(s, rival);
+        const rn = E.diceCount(s, rival);
+        const rd = s.players[rival].dir;
+        if (expectedRoll(s, rival, RP, rd, rn) - expectedRoll(s, rival, RP, -rd, rn) > 1500) return use('uturn', { player: rival });
+      }
     }
     // Share the Wealth when well below average.
     if (has('share')) {
@@ -178,8 +205,19 @@
     return null;
   }
 
+  /** Switch vehicle if another one I own looks better for this roll, or null. */
+  function vehicleMove(s, idx) {
+    const p = s.players[idx];
+    if (p.garage.length < 2 || p.stay || p.turtle > 0 || p.remote || (p.spirit && p.spirit.id === 'snail')) return null;
+    const P = personality(s, idx);
+    // A small bonus per die keeps bots moving: walking is for careful steps, not every turn.
+    const value = (v) => expectedRoll(s, idx, P, p.dir, D.VEHICLES[v].dice) + 250 * D.VEHICLES[v].dice;
+    const best = p.garage.reduce((a, b) => (value(b) > value(a) + 1 ? b : a), p.vehicle);
+    return best !== p.vehicle ? { type: 'setVehicle', player: idx, vehicle: best } : null;
+  }
+
   function districtWouldComplete(s, idx, i) {
-    const lots = E.districtTiles[D.TILES[i].d];
+    const lots = E.districtTiles(s, E.tile(s, i).d);
     return lots.every((q) => q === i || s.land[q].owner === idx);
   }
 
@@ -190,7 +228,13 @@
     const P = personality(s, idx);
     switch (E.getContext(s)) {
       case 'preRoll':
-        return moneyMove(s, idx) || chooseItem(s, idx) || { type: 'roll', player: idx };
+        return moneyMove(s, idx) || chooseItem(s, idx) || vehicleMove(s, idx) || { type: 'roll', player: idx };
+      case 'fork': {
+        const { left, options } = s.pending;
+        const dir = s.pending.back ? -p.dir : p.dir;
+        const best = options.reduce((a, b) => (rollScore(s, idx, left, P, dir, b) > rollScore(s, idx, left, P, dir, a) ? b : a));
+        return { type: 'chooseRoad', player: idx, tile: best };
+      }
       case 'lottery': {
         const k = p.tickets.length;
         if (p.cash - D.TICKET_PRICE > P.reserve && whim(s, idx, 20 + k) < P.gambler) {
@@ -202,8 +246,9 @@
       }
       case 'decide': {
         const { type, tile: i } = s.pending;
+        if (type === 'car') return { type: 'decide', player: idx, yes: P.drives && p.cash - D.VEHICLES.car.price >= P.reserve };
         if (type === 'buy') {
-          const left = p.cash - E.price(i);
+          const left = p.cash - E.price(s, i);
           return { type: 'decide', player: idx, yes: left >= P.reserve || (left >= 0 && districtWouldComplete(s, idx, i)) };
         }
         return { type: 'decide', player: idx, yes: p.cash - E.upgradeCostFor(s, idx, i) >= P.reserve * P.upgrade };

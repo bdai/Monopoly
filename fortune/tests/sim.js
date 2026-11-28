@@ -16,13 +16,18 @@ const wins = {};
 const itemUses = {};
 const logCounts = {};
 
+const mapGames = {};
+
 function check(s, where) {
   const fail = (msg) => { throw new Error(`${where}: ${msg}`); };
+  const M = D.MAPS[s.map];
   s.players.forEach((p) => {
     if (p.cash < 0) fail(`negative cash for ${p.name}`);
     if (p.points < 0) fail(`negative points for ${p.name}`);
     if (p.items.length > D.HAND_LIMIT) fail(`hand too big for ${p.name}`);
-    if (p.pos < 0 || p.pos >= D.TILES.length) fail('bad position');
+    if (!Number.isInteger(p.pos) || p.pos < 0 || p.pos >= M.tiles.length) fail('bad position');
+    if (p.dir !== 1 && p.dir !== -1) fail(`bad direction for ${p.name}`);
+    if (!p.garage.includes(p.vehicle) || !p.garage.includes('walk') || !p.garage.includes('scooter')) fail(`bad vehicle for ${p.name}`);
     if (p.bankrupt && E.ownedBy(s, p.id).length) fail('bankrupt player owns land');
   });
   Object.entries(s.land).forEach(([i, L]) => {
@@ -32,7 +37,14 @@ function check(s, where) {
   Object.keys(s.blocks).forEach((i) => { if (+i === 0) fail('block on start'); });
   if (s.spirits.length > D.SPIRITS_ON_BOARD) fail('too many spirits on the road');
   if (new Set(s.spirits.map((x) => x.pos)).size !== s.spirits.length) fail('two spirits on one tile');
-  s.spirits.forEach((x) => { if (x.pos === 0 || x.pos === D.HOSPITAL || !D.SPIRITS[x.id]) fail('bad spirit placement'); });
+  s.spirits.forEach((x) => { if (x.pos === 0 || x.pos === M.hospital || !D.SPIRITS[x.id]) fail('bad spirit placement'); });
+  if (s.phase === 'fork') {
+    const f = s.pending;
+    const p = s.players[s.current];
+    const want = E.exits(s, p.pos, f.back ? -p.dir : p.dir);
+    if (!f || f.left < 1 || f.options.length < 2 || f.options.join() !== want.join()) fail('bad fork');
+  }
+  Object.keys(s.land).forEach((i) => { if (M.tiles[i].type !== 'land') fail('land record on a non-land tile'); });
   if (s.lotteryPot < 0) fail('negative lottery pot');
   Object.entries(s.market).forEach(([id, m]) => {
     if (!(m.price >= D.STOCK_MIN)) fail(`bad price for ${id}`);
@@ -52,7 +64,9 @@ function check(s, where) {
 for (let g = 0; g < GAMES; g++) {
   const n = 2 + (g % 3);
   const players = Array.from({ length: n }, (_, i) => ({ char: chars[(g + i) % chars.length], name: `B${i}`, isBot: true }));
-  const s = E.createGame({ players, seed: g + 1, maxRounds: g % 4 === 0 ? 30 : 0 });
+  const map = g % 2 ? 'valley' : 'classic';
+  mapGames[map] = (mapGames[map] || 0) + 1;
+  const s = E.createGame({ players, seed: g + 1, maxRounds: g % 4 === 0 ? 30 : 0, map });
   let steps = 0;
   while (s.phase !== 'gameOver' && steps < 40000) {
     const a = AI.decide(s);
@@ -79,5 +93,7 @@ const moneyKeys = ['deposit', 'withdraw', 'borrow', 'repay', 'interest', 'loanIn
 console.log('money events:', Object.fromEntries(moneyKeys.map((k) => [k, logCounts[k] || 0])));
 const pickKeys = ['spiritJoins', 'spiritLeaves', 'owlBlocks', 'mineFizzle', 'upgradeFree', 'snailRoll', 'mothBites', 'chimeAway', 'swapped', 'newMonth'];
 console.log('spirit events (last 250 log lines per game):', Object.fromEntries(pickKeys.map((k) => [k, logCounts[k] || 0])));
+const moveKeys = ['takesRoad', 'vehicle', 'buyCar', 'carWrecked', 'turnsAround', 'stays'];
+console.log('movement events:', Object.fromEntries(moveKeys.map((k) => [k, logCounts[k] || 0])), 'games per map:', mapGames);
 if (finished < GAMES * 0.95) { console.error('Too many games did not finish.'); process.exit(1); }
 console.log('All invariants held.');

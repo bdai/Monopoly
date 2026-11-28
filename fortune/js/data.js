@@ -8,84 +8,209 @@
 
   const T = (en, zh) => ({ en, zh });
 
-  // The road winds around an 11 × 9 grid; the center of the board holds the panel.
-  const PATH = [
+  const L = (d, en, zh, icon) => ({ type: 'land', d, name: T(en, zh), icon });
+  const S = (type, en, zh, icon) => ({ type, name: T(en, zh), icon });
+
+  /*
+   * Maps. Each tile has a grid cell `at: [col, row]`. The road is a loop
+   * (tile i leads to i + 1) unless `links` says otherwise: a tile with two
+   * exits is a fork, where the player chooses which way to go. `prev` (the
+   * way back) is worked out from `next` in finishMap().
+   */
+
+  // Classic: the original winding loop, plus two palm-lined shortcuts.
+  const CLASSIC_PATH = [
     [0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0], [7, 0], [8, 0], [9, 0], [10, 0],
     [10, 1], [10, 2], [9, 2], [8, 2], [8, 3], [8, 4], [9, 4], [10, 4], [10, 5], [10, 6], [10, 7],
     [10, 8], [9, 8], [8, 8], [7, 8], [6, 8], [5, 8], [4, 8], [3, 8], [2, 8], [1, 8],
     [0, 8], [0, 7], [0, 6], [1, 6], [2, 6], [2, 5], [2, 4], [1, 4], [0, 4], [0, 3], [0, 2], [0, 1],
+    [10, 3], [0, 5], // shortcuts
   ];
-
-  const DISTRICTS = {
-    A: { name: T('Harbor', '港湾'), color: '#8d6e63', price: 1000 },
-    B: { name: T('Old Town', '老城'), color: '#4fc3f7', price: 1200 },
-    C: { name: T('Bazaar', '集市'), color: '#ec6fa8', price: 1500 },
-    D: { name: T('Garden', '花园'), color: '#ff9f43', price: 1800 },
-    E: { name: T('Campus', '大学城'), color: '#e74c3c', price: 2200 },
-    F: { name: T('Tech Park', '科技园'), color: '#f1c40f', price: 2600 },
-    G: { name: T('Riverside', '滨江'), color: '#27ae60', price: 3000 },
-    H: { name: T('Finance Row', '金融街'), color: '#16a085', price: 3500 },
-    I: { name: T('Skyline', '天际'), color: '#3f51b5', price: 4000 },
-    J: { name: T('Crown Hill', '皇冠山'), color: '#8e44ad', price: 5000 },
+  const CLASSIC = {
+    name: T('Fortune City', '财富城'),
+    desc: T('The classic winding road, with two shortcuts.', '经典的蜿蜒大道，还有两条近路。'),
+    cols: 11, rows: 9, center: [4, 9, 2, 9],
+    districts: {
+      A: { name: T('Harbor', '港湾'), color: '#8d6e63', price: 1000 },
+      B: { name: T('Old Town', '老城'), color: '#4fc3f7', price: 1200 },
+      C: { name: T('Bazaar', '集市'), color: '#ec6fa8', price: 1500 },
+      D: { name: T('Garden', '花园'), color: '#ff9f43', price: 1800 },
+      E: { name: T('Campus', '大学城'), color: '#e74c3c', price: 2200 },
+      F: { name: T('Tech Park', '科技园'), color: '#f1c40f', price: 2600 },
+      G: { name: T('Riverside', '滨江'), color: '#27ae60', price: 3000 },
+      H: { name: T('Finance Row', '金融街'), color: '#16a085', price: 3500 },
+      I: { name: T('Skyline', '天际'), color: '#3f51b5', price: 4000 },
+      J: { name: T('Crown Hill', '皇冠山'), color: '#8e44ad', price: 5000 },
+    },
+    tiles: [
+      S('start', 'Start', '起点', '🚩'),
+      L('A', 'Fish Market', '鱼市', '🐟'),
+      L('A', 'Anchor Bay', '锚湾', '⚓'),
+      S('item', 'Gift Box', '礼物盒', '🎁'),
+      L('B', 'Tea House', '茶馆', '🍵'),
+      L('B', 'Lantern Lane', '灯笼巷', '🏮'),
+      L('B', 'Clock Tower', '钟楼', '🕰️'),
+      S('chance', 'Chance', '机会', '❓'),
+      L('C', 'Noodle Alley', '面馆巷', '🍜'),
+      L('C', 'Night Market', '夜市', '🍢'),
+      S('shop', 'Item Shop', '道具店', '🛒'),
+      L('D', 'Rose Garden', '玫瑰园', '🌹'),
+      L('D', 'Frog Pond', '青蛙池', '🐸'),
+      S('garage', 'Car Dealer', '汽车行', '🚗'),
+      L('D', 'Bamboo Grove', '竹林', '🎋'),
+      S('news', 'News Stand', '报摊', '📰'),
+      L('E', 'Library', '图书馆', '📚'),
+      L('E', 'Science Hall', '科学馆', '🔬'),
+      S('tax', 'Tax Office', '税务局', '🧾'),
+      L('E', 'Stadium', '体育场', '🏟️'),
+      S('item', 'Gift Box', '礼物盒', '🎁'),
+      L('F', 'Robot Lab', '机器人馆', '🤖'),
+      S('hospital', 'Hospital', '医院', '🏥'),
+      L('F', 'Data Center', '数据中心', '💾'),
+      L('F', 'Rocket Works', '火箭厂', '🚀'),
+      S('chance', 'Chance', '机会', '❓'),
+      L('G', 'Ferry Pier', '渡口', '⛴️'),
+      L('G', 'River Walk', '江滨路', '🚶'),
+      S('points', 'Lucky Star', '幸运星', '⭐'),
+      L('G', 'Bridge Plaza', '大桥广场', '🌉'),
+      S('shop', 'Item Shop', '道具店', '🛒'),
+      L('H', 'Stock Exchange', '交易所', '📈'),
+      S('bank', 'City Bank', '城市银行', '🏛️'),
+      L('H', 'Gold Vault', '金库', '💰'),
+      L('H', 'Bank Tower', '银行大厦', '🏦'),
+      S('lottery', 'Lottery Kiosk', '彩票亭', '🎟️'),
+      L('I', 'Sky Garden', '空中花园', '🌿'),
+      L('I', 'Grand Hotel', '大酒店', '🏨'),
+      S('item', 'Gift Box', '礼物盒', '🎁'),
+      L('I', 'Opera House', '歌剧院', '🎭'),
+      S('chance', 'Chance', '机会', '❓'),
+      L('J', 'Peacock Villa', '孔雀别墅', '🦚'),
+      L('J', 'Crown Palace', '皇冠宫', '👑'),
+      S('points', 'Lucky Star', '幸运星', '⭐'),
+      S('points', 'Palm Path', '椰林小道', '🌴'),
+      S('chance', 'Palm Path', '椰林小道', '🌴'),
+    ].map((t, i) => ({ ...t, at: CLASSIC_PATH[i] })),
+    loop: 44, // tiles 0..43 form the main loop
+    links: { 12: [13, 44], 44: [18], 34: [35, 45], 45: [40] },
+    deco: [
+      [9, 3, '⛲'], [1, 5, '🎡'], [1, 1, '🌳'], [2, 1, '🌲'], [1, 2, '🦆'], [2, 2, '🌷'],
+      [1, 3, '🌳'], [2, 3, '🏞️'], [8, 5, '🌲'], [9, 5, '🌳'], [8, 6, '🎠'], [9, 6, '🌷'],
+      [8, 7, '🌳'], [9, 7, '🐿️'], [8, 1, '🌲'], [9, 1, '🌳'],
+    ],
   };
 
-  const L = (d, en, zh, icon) => ({ type: 'land', d, name: T(en, zh), icon });
-  const S = (type, en, zh, icon) => ({ type, name: T(en, zh), icon });
+  // Maple Valley: an outer ring with two parallel avenues and two crossroads.
+  const ring = [];
+  for (let c = 0; c <= 10; c++) ring.push([c, 0]); // 0..10 top, left to right
+  for (let r = 1; r <= 7; r++) ring.push([10, r]); // 11..17 right side, down
+  for (let c = 10; c >= 0; c--) ring.push([c, 8]); // 18..28 bottom, right to left
+  for (let r = 7; r >= 1; r--) ring.push([0, r]); // 29..35 left side, up
+  for (let r = 1; r <= 7; r++) ring.push([8, r]); // 36..42 east avenue, down
+  for (let r = 7; r >= 1; r--) ring.push([2, r]); // 43..49 west avenue, up
+  ring.push([9, 4], [1, 4]); // 50, 51 crossroads
+  const VALLEY = {
+    name: T('Maple Valley', '枫叶谷'),
+    desc: T('A mountain town with forks everywhere: avenues, crossroads and a summit road that skips Start.', '处处岔路的山城：林荫大道、十字路口，还有一条绕过起点的山顶路。'),
+    cols: 11, rows: 9, center: [4, 9, 2, 9],
+    districts: {
+      K: { name: T('Fishing Village', '渔村'), color: '#8d6e63', price: 900 },
+      L: { name: T('Hot Springs', '温泉'), color: '#4fc3f7', price: 1100 },
+      M: { name: T('Farm Market', '农贸市场'), color: '#ec6fa8', price: 1400 },
+      N: { name: T('Orchard', '果园'), color: '#ff9f43', price: 1700 },
+      O: { name: T('Ski Lodge', '滑雪场'), color: '#e74c3c', price: 2000 },
+      P: { name: T('Lakeside', '湖畔'), color: '#f1c40f', price: 2400 },
+      Q: { name: T('Artist Quarter', '艺术区'), color: '#27ae60', price: 2800 },
+      R: { name: T('Cable Car', '缆车站'), color: '#16a085', price: 3200 },
+      S: { name: T('Maple Ridge', '枫叶岭'), color: '#3f51b5', price: 3800 },
+      T: { name: T('Summit', '山顶'), color: '#8e44ad', price: 4600 },
+    },
+    tiles: [
+      S('start', 'Start', '起点', '🚩'), // 0
+      L('K', 'Fishing Dock', '钓鱼码头', '🎣'),
+      L('K', 'Crab Shack', '螃蟹小馆', '🦀'),
+      S('chance', 'Chance', '机会', '❓'),
+      L('L', 'Bathhouse', '澡堂', '♨️'),
+      L('L', 'Spa Garden', '水疗花园', '🧖'),
+      L('L', 'Egg Spring', '温泉蛋', '🥚'),
+      S('shop', 'Item Shop', '道具店', '🛒'),
+      S('points', 'Lucky Star', '幸运星', '⭐'),
+      L('M', 'Veggie Stall', '菜摊', '🥕'),
+      L('M', 'Cheese Barn', '奶酪仓', '🧀'), // 10
+      S('garage', 'Car Dealer', '汽车行', '🚗'),
+      L('M', 'Honey Shop', '蜂蜜铺', '🍯'),
+      L('N', 'Apple Grove', '苹果林', '🍎'),
+      S('news', 'News Stand', '报摊', '📰'),
+      L('N', 'Peach Hill', '桃山', '🍑'),
+      L('N', 'Vineyard', '葡萄园', '🍇'),
+      S('tax', 'Tax Office', '税务局', '🧾'),
+      S('item', 'Gift Box', '礼物盒', '🎁'),
+      L('O', 'Ski Slope', '滑雪道', '⛷️'),
+      S('chance', 'Chance', '机会', '❓'), // 20
+      L('O', 'Board Park', '单板公园', '🏂'),
+      L('O', 'Cocoa Hut', '可可小屋', '☕'),
+      S('bank', 'Valley Bank', '山谷银行', '🏛️'),
+      L('P', 'Canoe Club', '皮划艇俱乐部', '🛶'),
+      L('P', 'Swan Pier', '天鹅码头', '🦢'),
+      S('shop', 'Item Shop', '道具店', '🛒'),
+      L('P', 'Campground', '露营地', '🏕️'),
+      S('hospital', 'Hospital', '医院', '🏥'),
+      L('Q', 'Paint Studio', '画室', '🎨'),
+      L('Q', 'Pottery Barn', '陶艺坊', '🏺'), // 30
+      S('lottery', 'Lottery Kiosk', '彩票亭', '🎟️'),
+      S('points', 'Lucky Star', '幸运星', '⭐'),
+      L('Q', 'Music Hall', '音乐厅', '🎻'),
+      S('news', 'News Stand', '报摊', '📰'),
+      S('item', 'Gift Box', '礼物盒', '🎁'),
+      L('R', 'Cable Station', '缆车站', '🚡'),
+      L('R', 'Lookout', '观景台', '🔭'),
+      L('R', 'Eagle Rock', '鹰岩', '🦅'),
+      S('chance', 'Chance', '机会', '❓'),
+      L('S', 'Maple Lodge', '枫叶山庄', '🍁'), // 40
+      L('S', 'Sunrise Point', '日出台', '🌄'),
+      S('item', 'Gift Box', '礼物盒', '🎁'),
+      L('T', 'Summit Peak', '山顶峰', '🏔️'),
+      L('T', 'Cloud Temple', '云中寺', '🛕'),
+      S('news', 'News Stand', '报摊', '📰'),
+      L('T', 'Sky Castle', '天空城堡', '🏰'),
+      S('item', 'Gift Box', '礼物盒', '🎁'),
+      L('T', 'Star Observatory', '观星台', '🔭'),
+      S('chance', 'Chance', '机会', '❓'),
+      L('S', 'Deer Meadow', '鹿苑', '🦌'), // 50
+      S('points', 'Lucky Star', '幸运星', '⭐'),
+    ].map((t, i) => ({ ...t, at: ring[i] })),
+    loop: 36,
+    links: {
+      8: [9, 36], 41: [42], 42: [20], 39: [40, 50], 50: [14], // east avenue and crossroads
+      26: [27, 43], 49: [2], 32: [33, 51], 51: [46], // west avenue (skips Start) and crossroads
+    },
+    deco: [
+      [9, 1, '🌲'], [9, 2, '🍁'], [9, 3, '🌲'], [9, 5, '🦌'], [9, 6, '🌳'], [9, 7, '🍁'],
+      [1, 1, '🏔️'], [1, 2, '🌲'], [1, 3, '🍁'], [1, 5, '🏞️'], [1, 6, '🌳'], [1, 7, '🦆'],
+    ],
+  };
 
-  // One entry per PATH position.
-  const TILES = [
-    S('start', 'Start', '起点', '🚩'),
-    L('A', 'Fish Market', '鱼市', '🐟'),
-    L('A', 'Anchor Bay', '锚湾', '⚓'),
-    S('item', 'Gift Box', '礼物盒', '🎁'),
-    L('B', 'Tea House', '茶馆', '🍵'),
-    L('B', 'Lantern Lane', '灯笼巷', '🏮'),
-    L('B', 'Clock Tower', '钟楼', '🕰️'),
-    S('chance', 'Chance', '机会', '❓'),
-    L('C', 'Noodle Alley', '面馆巷', '🍜'),
-    L('C', 'Night Market', '夜市', '🍢'),
-    S('shop', 'Item Shop', '道具店', '🛒'),
-    L('D', 'Rose Garden', '玫瑰园', '🌹'),
-    L('D', 'Frog Pond', '青蛙池', '🐸'),
-    S('points', 'Lucky Star', '幸运星', '⭐'),
-    L('D', 'Bamboo Grove', '竹林', '🎋'),
-    S('news', 'News Stand', '报摊', '📰'),
-    L('E', 'Library', '图书馆', '📚'),
-    L('E', 'Science Hall', '科学馆', '🔬'),
-    S('tax', 'Tax Office', '税务局', '🧾'),
-    L('E', 'Stadium', '体育场', '🏟️'),
-    S('item', 'Gift Box', '礼物盒', '🎁'),
-    L('F', 'Robot Lab', '机器人馆', '🤖'),
-    S('hospital', 'Hospital', '医院', '🏥'),
-    L('F', 'Data Center', '数据中心', '💾'),
-    L('F', 'Rocket Works', '火箭厂', '🚀'),
-    S('chance', 'Chance', '机会', '❓'),
-    L('G', 'Ferry Pier', '渡口', '⛴️'),
-    L('G', 'River Walk', '江滨路', '🚶'),
-    S('points', 'Lucky Star', '幸运星', '⭐'),
-    L('G', 'Bridge Plaza', '大桥广场', '🌉'),
-    S('shop', 'Item Shop', '道具店', '🛒'),
-    L('H', 'Stock Exchange', '交易所', '📈'),
-    S('bank', 'City Bank', '城市银行', '🏛️'),
-    L('H', 'Gold Vault', '金库', '💰'),
-    L('H', 'Bank Tower', '银行大厦', '🏦'),
-    S('lottery', 'Lottery Kiosk', '彩票亭', '🎟️'),
-    L('I', 'Sky Garden', '空中花园', '🌿'),
-    L('I', 'Grand Hotel', '大酒店', '🏨'),
-    S('item', 'Gift Box', '礼物盒', '🎁'),
-    L('I', 'Opera House', '歌剧院', '🎭'),
-    S('chance', 'Chance', '机会', '❓'),
-    L('J', 'Peacock Villa', '孔雀别墅', '🦚'),
-    L('J', 'Crown Palace', '皇冠宫', '👑'),
-    S('points', 'Lucky Star', '幸运星', '⭐'),
-  ];
+  /** Fill in next / prev lists, district lots, banks and the hospital for a map. */
+  function finishMap(id, m) {
+    const n = m.tiles.length;
+    m.id = id;
+    m.next = m.tiles.map((_, i) => m.links[i] || [i < m.loop ? (i + 1) % m.loop : i + 1]);
+    m.prev = m.tiles.map(() => []);
+    m.next.forEach((outs, i) => outs.forEach((j) => m.prev[j].push(i)));
+    m.prev.forEach((ins, i) => { if (!ins.length || m.next[i].some((j) => j >= n)) throw new Error(`map ${id}: tile ${i} is cut off`); });
+    m.districtTiles = {};
+    m.tiles.forEach((t, i) => { if (t.type === 'land') (m.districtTiles[t.d] = m.districtTiles[t.d] || []).push(i); });
+    m.banks = m.tiles.map((t, i) => i).filter((i) => m.tiles[i].type === 'start' || m.tiles[i].type === 'bank');
+    m.hospital = m.tiles.findIndex((t) => t.type === 'hospital');
+    return m;
+  }
+  const MAPS = { classic: finishMap('classic', CLASSIC), valley: finishMap('valley', VALLEY) };
 
-  // Decorations for empty grid cells inside the road.
-  const DECO = [
-    [9, 3, '⛲'], [1, 5, '🎡'], [1, 1, '🌳'], [2, 1, '🌲'], [1, 2, '🦆'], [2, 2, '🌷'],
-    [1, 3, '🌳'], [2, 3, '🏞️'], [8, 5, '🌲'], [9, 5, '🌳'], [8, 6, '🎠'], [9, 6, '🌷'],
-    [8, 7, '🌳'], [9, 7, '🐿️'], [8, 1, '🌲'], [9, 1, '🌳'], [10, 3, '🌴'], [0, 5, '🌴'],
-  ];
+  // Vehicles: how many dice you roll. Everyone starts with a scooter; cars are sold at the Car Dealer.
+  const VEHICLES = {
+    walk: { icon: '🚶', dice: 1, price: 0, name: T('On foot', '步行') },
+    scooter: { icon: '🛵', dice: 2, price: 0, name: T('Scooter', '摩托车') },
+    car: { icon: '🚗', dice: 3, price: 5000, name: T('Car', '汽车') },
+  };
 
   const LEVELS = [
     { name: T('Vacant lot', '空地'), icon: '' },
@@ -98,7 +223,7 @@
 
   // Item cards. `cost` is in points; `target` is what the player must choose.
   const ITEMS = {
-    remote: { icon: '🎲', cost: 30, target: 'value', name: T('Remote Dice', '遥控骰子'), desc: T('Choose your next roll (2–12).', '自己决定下一次掷出的点数（2–12）。') },
+    remote: { icon: '🎲', cost: 30, target: 'value', name: T('Remote Dice', '遥控骰子'), desc: T('Choose your next roll (from 1 to 6 per die you roll).', '自己决定下一次掷出的点数（每颗骰子 1–6 点）。') },
     roadblock: { icon: '🚧', cost: 20, target: 'tile', name: T('Roadblock', '路障'), desc: T('Place on a tile up to 8 ahead. Whoever reaches it stops there.', '放在前方 8 格内。经过的人会在那里停下。') },
     mine: { icon: '💣', cost: 40, target: 'tile', name: T('Landmine', '地雷'), desc: T('Place on a tile up to 8 ahead. Whoever steps on it goes to hospital.', '放在前方 8 格内。踩到的人会被送进医院。') },
     steal: { icon: '🧤', cost: 40, target: 'player', name: T('Pickpocket', '顺手牵羊'), desc: T('Take a random card from another player.', '随机拿走另一位玩家的一张卡。') },
@@ -108,6 +233,8 @@
     turtle: { icon: '🐢', cost: 30, target: 'player', name: T('Turtle', '乌龟卡'), desc: T('Another player moves only 1 step for 3 turns.', '另一位玩家接下来 3 回合每次只走 1 步。') },
     freepass: { icon: '🎫', cost: 40, target: 'passive', name: T('Free Pass', '免费卡'), desc: T('Used automatically: skip one toll.', '自动使用：免付一次过路费。') },
     chime: { icon: '🎐', cost: 30, target: 'player', name: T('Wind Chime', '风铃'), desc: T("Ring it to send away anyone's spirit, even your own.", '摇响风铃，赶走任何人身上的精灵，包括你自己的。') },
+    uturn: { icon: '↩️', cost: 30, target: 'player', name: T('U-Turn', '转向卡'), desc: T('Turn any player around, yourself included. They walk the other way from now on.', '让任何一位玩家（包括自己）掉头，从此往反方向走。') },
+    stay: { icon: '⏸️', cost: 30, target: 'none', name: T('Stay Put', '停留卡'), desc: T("Don't move this turn: the tile you're on happens again (build again on your own lot!).", '本回合原地不动，再触发一次脚下的格子（可以在自己的地上再盖一层！）。') },
     swap: { icon: '🔄', cost: 40, target: 'player', name: T('Spirit Swap', '换灵卡'), desc: T('Swap spirits with another player.', '和另一位玩家交换身上的精灵。') },
   };
 
@@ -138,7 +265,7 @@
     candy: {
       icon: '🍬', color: '#e84393', name: T('Candy Tang', '唐糖'),
       bio: T('Sweet smile, ruthless builder.', '笑容甜美，盖楼毫不手软。'),
-      ai: { reserve: 3000, upgrade: 0.6, itemUse: 0.5, saver: 0.3, trader: 0.4, gambler: 0.3, borrows: true, likes: ['demolish', 'freepass', 'remote', 'roadblock'] },
+      ai: { reserve: 3000, upgrade: 0.6, itemUse: 0.5, saver: 0.3, trader: 0.4, gambler: 0.3, borrows: true, drives: true, likes: ['demolish', 'stay', 'freepass', 'remote', 'roadblock'] },
       lines: {
         buy: [T('Mine now, sweetie!', '归我啦，亲爱的！'), T('Perfect spot for a tower.', '盖大楼的好地方。')],
         payBig: [T('Ouch, my pocket money!', '哎呀，我的零花钱！')],
@@ -152,7 +279,7 @@
     zhou: {
       icon: '👴', color: '#2e86de', name: T('Grandpa Zhou', '周爷爷'),
       bio: T('Saves every coin and never rushes.', '一分一毫都存着，从不着急。'),
-      ai: { reserve: 6000, upgrade: 1.0, itemUse: 0.3, saver: 0.9, trader: 0.2, gambler: 0.1, borrows: false, likes: ['freepass', 'chime', 'remote', 'turtle'] },
+      ai: { reserve: 6000, upgrade: 1.0, itemUse: 0.3, saver: 0.9, trader: 0.2, gambler: 0.1, borrows: false, drives: false, likes: ['freepass', 'chime', 'stay', 'remote', 'turtle'] },
       lines: {
         buy: [T('A good investment, slow and steady.', '稳稳当当，好投资。')],
         payBig: [T('In my day, roads were free!', '我年轻时走路可不要钱！')],
@@ -166,7 +293,7 @@
     fei: {
       icon: '🛵', color: '#f39c12', name: T('Speedy Fei', '阿飞'),
       bio: T('Buys first, thinks later.', '先买了再说。'),
-      ai: { reserve: 800, upgrade: 0.3, itemUse: 0.6, saver: 0, trader: 0.6, gambler: 0.9, borrows: true, likes: ['remote', 'mine', 'roadblock', 'turtle'] },
+      ai: { reserve: 800, upgrade: 0.3, itemUse: 0.6, saver: 0, trader: 0.6, gambler: 0.9, borrows: true, drives: true, likes: ['remote', 'mine', 'uturn', 'roadblock', 'turtle'] },
       lines: {
         buy: [T("Sold! Don't think, just buy!", '成交！想那么多干嘛！'), T('Vroom! Got it!', '呜——拿下！')],
         payBig: [T('Easy come, easy go!', '来得快去得快！')],
@@ -180,7 +307,7 @@
     lily: {
       icon: '🦊', color: '#8e44ad', name: T('Sly Lily', '狐狸莉莉'),
       bio: T('Never without a trick up her sleeve.', '袖子里永远藏着一招。'),
-      ai: { reserve: 4000, upgrade: 0.8, itemUse: 0.85, saver: 0.4, trader: 0.5, gambler: 0.4, borrows: true, likes: ['swap', 'steal', 'audit', 'turtle', 'mine', 'share'] },
+      ai: { reserve: 4000, upgrade: 0.8, itemUse: 0.85, saver: 0.4, trader: 0.5, gambler: 0.4, borrows: true, drives: true, likes: ['swap', 'steal', 'uturn', 'audit', 'turtle', 'mine', 'share'] },
       lines: {
         buy: [T('This fits my plan nicely.', '正合我意。')],
         payBig: [T("I'll get that back, you'll see.", '我会讨回来的，等着瞧。')],
@@ -194,7 +321,7 @@
     hu: {
       icon: '🤓', color: '#16a085', name: T('Dr. Hu', '胡博士'),
       bio: T('Calculates the odds of everything.', '凡事都要算一算概率。'),
-      ai: { reserve: 5000, upgrade: 0.9, itemUse: 0.5, saver: 0.5, trader: 0.9, gambler: 0.1, borrows: false, likes: ['audit', 'remote', 'chime', 'share', 'freepass'] },
+      ai: { reserve: 5000, upgrade: 0.9, itemUse: 0.5, saver: 0.5, trader: 0.9, gambler: 0.1, borrows: false, drives: true, likes: ['audit', 'remote', 'uturn', 'chime', 'share', 'freepass'] },
       lines: {
         buy: [T('Expected value: excellent.', '期望收益：非常好。')],
         payBig: [T('Statistically unlikely… and yet.', '从统计上看不太可能……然而。')],
@@ -208,7 +335,7 @@
     tiger: {
       icon: '🐯', color: '#d35400', name: T('Little Tiger', '小虎'),
       bio: T('Brave, cheerful, and a bit lucky.', '勇敢开朗，还有点运气。'),
-      ai: { reserve: 4000, upgrade: 0.8, itemUse: 0.4, saver: 0.4, trader: 0.4, gambler: 0.5, borrows: true, likes: ['remote', 'freepass', 'swap', 'turtle', 'roadblock'] },
+      ai: { reserve: 4000, upgrade: 0.8, itemUse: 0.4, saver: 0.4, trader: 0.4, gambler: 0.5, borrows: true, drives: true, likes: ['remote', 'stay', 'freepass', 'swap', 'turtle', 'roadblock'] },
       lines: {
         buy: [T('Roar! This one is mine!', '嗷呜！这块是我的！')],
         payBig: [T('Aww, my savings!', '呜，我的存钱罐！')],
@@ -266,12 +393,12 @@
     SELL_RATE: 0.5,
     MAX_LEVEL: 5,
     BLOCK_RANGE: 8,
+    REMOTE_MAX: 18,
     SPIRIT_DAYS: 5,
     SPIRITS_ON_BOARD: 3,
     SPIRIT_SPAWN_CHANCE: 0.5,
     MOTH_RATE: 0.05,
     MONTH_POINTS: 20,
-    BANKS: [0, TILES.findIndex((t) => t.type === 'bank')], // Start also counts as a bank
     DEPOSIT_RATE: 0.03, // interest on deposits, per month
     LOAN_RATE: 0.05, // interest on loans, per month
     LOAN_LIMIT: 0.6, // borrow up to 60% of your land's value
@@ -286,18 +413,13 @@
     STOCKS,
     MONTHS,
     SPIRITS,
-    COLS: 11,
-    ROWS: 9,
-    PATH,
-    TILES,
-    DISTRICTS,
-    DECO,
+    MAPS,
+    VEHICLES,
     LEVELS,
     ITEMS,
     CHARACTERS,
     CHANCE,
     NEWS,
-    HOSPITAL: TILES.findIndex((t) => t.type === 'hospital'),
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Data;

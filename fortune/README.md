@@ -12,14 +12,22 @@ Open http://localhost:8765/fortune/ while the repo's dev server runs
 - 2–4 players, each an original character (human or bot). Bots play to their
   character's personality: Candy builds hard, Grandpa Zhou saves, Fei buys
   everything, Lily loves dirty tricks, Dr. Hu calculates, Little Tiger is balanced.
-- Roll two dice and move. Pass Start to collect $2,000.
+- Two maps: **Fortune City** (the classic winding road with two 🌴 shortcuts) and
+  **Maple Valley** (a mountain town with parallel avenues, crossroads and a
+  summit road that skips Start).
+- Roll the dice and move. Pass Start to collect $2,000.
+- **Vehicles:** before rolling, choose 🚶 walk (1 die), 🛵 scooter (2 dice) or a
+  🚗 car (3 dice, $5,000 at the Car Dealer). A landmine wrecks your car.
+- **Forks:** at a 🔀 fork the game stops and you pick a road (bots pick the
+  most profitable one).
 - Buy empty lots; land on your own lot again to build one level higher
   (cottage → house → apartments → office tower → skyscraper).
 - Tolls grow with the building level and with every extra lot you own in the
   same district. Owners in hospital can't collect.
 - Item cards (play before rolling): Remote Dice, Roadblock, Landmine,
   Pickpocket, Tax Audit, Share the Wealth, Wrecking Ball, Turtle, Wind Chime,
-  Spirit Swap, and the automatic Free Pass. Get them from 🎁 gift boxes, or buy them at the 🛒 shop
+  Spirit Swap, ↩️ U-Turn (turn any player around for good), ⏸️ Stay Put (don't
+  move; your tile happens again), and the automatic Free Pass. Get them from 🎁 gift boxes, or buy them at the 🛒 shop
   with ⭐ points.
 - Chance and News tiles bring surprises for one player or everyone.
 - **Calendar:** every full round is one day (starting 1 January). Each new month
@@ -47,7 +55,7 @@ Open http://localhost:8765/fortune/ while the repo's dev server runs
   lots go to the bank at half value; if that's not enough you're bankrupt.
   Last player standing wins, or the richest when the day limit runs out.
 - English and Simplified Chinese, sound effects, keyboard shortcuts
-  (R roll, Y/N, E end turn, 1–6 cards, B bank, M stocks, L language, S sound,
+  (R roll, V vehicle, 1–2 pick a road, Y/N, E end turn, 1–6 cards, B bank, M stocks, L language, S sound,
   ? help), and a
   layout that fits 1024×768 TVs.
 
@@ -56,7 +64,7 @@ Open http://localhost:8765/fortune/ while the repo's dev server runs
 ```
 fortune/index.html        page shell
 fortune/css/style.css     styles (sized from the tile size)
-fortune/js/data.js        map, districts, characters, item cards, chance and news
+fortune/js/data.js        maps (road networks), vehicles, characters, item cards, chance and news
 fortune/js/engine.js      rules engine (state machine, dispatch)
 fortune/js/ai.js          bots with character personalities
 fortune/js/i18n.js        English and Chinese text
@@ -70,7 +78,7 @@ fortune/tests/sim.js      hundreds of all-bot games with invariant checks → no
 1. ~~First playable version~~ — done
 2. ~~Days and spirits~~ — done
 3. ~~Money systems: bank deposits and interest, loans, a stock market, lottery draws~~ — done
-4. Movement: vehicles (1–3 dice), forks in the road, reverse / stay cards, a second map
+4. ~~Movement: vehicles (1–3 dice), forks in the road, reverse / stay cards, a second map~~ — done
 5. More cards: time bomb, cleaner robot, long-range strike, freeze, forced purchase, swap lots, disaster, alliance
 6. Facilities and spaces: big lots with facilities, research lab, jail, mystery house, mini-games
 7. Polish: card and building animations, bot difficulty, save slots, end-game stats

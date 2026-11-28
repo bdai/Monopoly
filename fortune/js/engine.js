@@ -2,7 +2,10 @@
  * Fortune Road — rules engine. A state machine over one JSON-serialisable
  * state. Every change goes through dispatch(state, action).
  *
- * Phases: preRoll → (moving) → decide | shop | postMove → next player.
+ * Phases: preRoll → (moving ⇄ fork) → decide | shop | lottery | postMove → next player.
+ * The map is a road network: most tiles lead to one next tile, a fork leads
+ * to two, and the player picks one (phase 'fork'). Each player faces a
+ * direction (dir 1 = along the road, -1 = after a U-Turn).
  * Log lines are stored as { k: textKey, a: [args] } and translated when shown.
  * Each dispatch also records `events` (for sounds and speech bubbles) and
  * `moves` (paths for the token animation).
@@ -12,7 +15,6 @@
 
   const isNode = typeof module !== 'undefined' && module.exports;
   const D = isNode ? require('./data.js') : root.FR.Data;
-  const N = D.TILES.length;
 
   /* ---------- randomness (seeded, stored in the state) ---------- */
 
@@ -29,25 +31,25 @@
 
   /* ---------- helpers ---------- */
 
-  const tile = (i) => D.TILES[i];
-  const price = (i) => D.DISTRICTS[tile(i).d].price;
-  const upgradeCost = (i) => Math.round(price(i) * D.UPGRADE_RATE);
-  const districtTiles = {};
-  D.TILES.forEach((t, i) => { if (t.type === 'land') (districtTiles[t.d] = districtTiles[t.d] || []).push(i); });
+  const mapOf = (s) => D.MAPS[s.map];
+  const tile = (s, i) => mapOf(s).tiles[i];
+  const price = (s, i) => mapOf(s).districts[tile(s, i).d].price;
+  const upgradeCost = (s, i) => Math.round(price(s, i) * D.UPGRADE_RATE);
+  const districtTiles = (s, d) => mapOf(s).districtTiles[d];
   const round10 = (n) => Math.round(n / 10) * 10;
 
   function landValue(s, i) {
-    return price(i) + s.land[i].level * upgradeCost(i);
+    return price(s, i) + s.land[i].level * upgradeCost(s, i);
   }
 
   function toll(s, i) {
     const L = s.land[i];
     if (!L || L.owner === null) return 0;
-    const same = districtTiles[tile(i).d].filter((q) => s.land[q].owner === L.owner).length;
-    return round10(price(i) * D.TOLL[L.level] * (1 + D.DISTRICT_BONUS * (same - 1)));
+    const same = districtTiles(s, tile(s, i).d).filter((q) => s.land[q].owner === L.owner).length;
+    return round10(price(s, i) * D.TOLL[L.level] * (1 + D.DISTRICT_BONUS * (same - 1)));
   }
 
-  const upgradeCostFor = (s, idx, i) => (s.players[idx].spirit && s.players[idx].spirit.id === 'fairy' ? 0 : upgradeCost(i));
+  const upgradeCostFor = (s, idx, i) => (s.players[idx].spirit && s.players[idx].spirit.id === 'fairy' ? 0 : upgradeCost(s, i));
   const ownedBy = (s, idx) => Object.keys(s.land).map(Number).filter((i) => s.land[i].owner === idx);
   const alive = (s) => s.players.filter((p) => !p.bankrupt).map((p) => p.id);
 
@@ -71,15 +73,55 @@
     return p.cash + p.deposit + stockValue(s, idx) + landTotal(s, idx) - p.loan;
   }
 
-  const distance = (from, to) => (to - from + N) % N;
+  /** The tiles you can step to from `i` when facing `dir`. More than one means a fork. */
+  const exits = (s, i, dir) => (dir > 0 ? mapOf(s).next[i] : mapOf(s).prev[i]);
+  const isFork = (s, i, dir) => exits(s, i, dir).length > 1;
 
-  /** Tiles a roadblock or mine may go on: 1–8 ahead, not Start, not already blocked. */
-  function blockTargets(s, idx) {
-    const pos = s.players[idx].pos;
+  /** How many dice a player rolls now (their vehicle, or one with the Sleepy Snail). */
+  function diceCount(s, idx) {
+    const p = s.players[idx];
+    return spiritOf(s, idx) === 'snail' ? 1 : D.VEHICLES[p.vehicle].dice;
+  }
+
+  /**
+   * Every way `steps` could play out from where `idx` stands, facing `dir`,
+   * without changing the game: one route per combination of fork choices.
+   * Each route is { path, end, stop } where stop is 'mine', 'block' or null.
+   * `first` forces the first step (a fork choice already made).
+   */
+  function routes(s, idx, steps, dir, first) {
+    const owl = spiritOf(s, idx) === 'owl';
     const out = [];
+    const go = (pos, left, path, forced) => {
+      if (left === 0) { out.push({ path, end: pos, stop: null }); return; }
+      const options = forced !== undefined ? [forced] : exits(s, pos, dir);
+      options.forEach((nx) => {
+        const p2 = path.concat(nx);
+        const b = s.blocks[nx];
+        if (b === 'mine' && !owl) out.push({ path: p2, end: nx, stop: 'mine' });
+        else if (b === 'roadblock') out.push({ path: p2, end: nx, stop: 'block' });
+        else go(nx, left - 1, p2);
+      });
+    };
+    go(s.players[idx].pos, steps, [], first);
+    return out;
+  }
+
+  /** Tiles a roadblock or mine may go on: up to 8 steps ahead on any branch, not Start, not already blocked. */
+  function blockTargets(s, idx) {
+    const p = s.players[idx];
+    const seen = new Set([p.pos]);
+    const out = [];
+    let frontier = [p.pos];
     for (let k = 1; k <= D.BLOCK_RANGE; k++) {
-      const i = (pos + k) % N;
-      if (i !== 0 && !s.blocks[i]) out.push(i);
+      const nextFrontier = [];
+      frontier.forEach((i) => exits(s, i, p.dir).forEach((j) => {
+        if (seen.has(j)) return;
+        seen.add(j);
+        nextFrontier.push(j);
+        if (j !== 0 && !s.blocks[j]) out.push(j);
+      }));
+      frontier = nextFrontier;
     }
     return out;
   }
@@ -88,6 +130,7 @@
     .filter((i) => s.land[i].owner !== null && s.land[i].owner !== idx && s.land[i].level > 0);
 
   function playerTargets(s, idx, item) {
+    if (item === 'uturn') return alive(s);
     if (item === 'chime') return alive(s).filter((i) => s.players[i].spirit);
     if (item === 'swap') return alive(s).filter((i) => i !== idx && (s.players[i].spirit || s.players[idx].spirit));
     return alive(s).filter((i) => i !== idx && (item !== 'steal' || s.players[i].items.length > 0));
@@ -121,9 +164,10 @@
 
   /* ---------- creating a game ---------- */
 
-  function createGame({ players, maxRounds = 0, seed }) {
+  function createGame({ players, maxRounds = 0, seed, map = 'classic' }) {
     const s = {
-      version: 1,
+      version: 2,
+      map: D.MAPS[map] ? map : 'classic',
       seed: seed === undefined ? Date.now() >>> 0 : seed,
       rng: 0,
       players: players.map((p, i) => ({
@@ -131,6 +175,7 @@
         cash: D.START_CASH, points: D.START_POINTS, pos: 0, items: [],
         hospital: 0, turtle: 0, remote: null, bankrupt: false, spirit: null,
         deposit: 0, loan: 0, stocks: {}, stockCost: {}, tickets: [],
+        dir: 1, vehicle: 'scooter', garage: ['walk', 'scooter'], stay: false,
       })),
       land: {},
       blocks: {},
@@ -156,7 +201,7 @@
       moves: [],
     };
     s.rng = s.seed;
-    D.TILES.forEach((t, i) => { if (t.type === 'land') s.land[i] = { owner: null, level: 0 }; });
+    mapOf(s).tiles.forEach((t, i) => { if (t.type === 'land') s.land[i] = { owner: null, level: 0 }; });
     Object.entries(D.STOCKS).forEach(([id, st]) => { s.market[id] = { price: st.price, history: [st.price] }; });
     s.players.forEach((p) => p.items.push(randomItem(s)));
     spawnSpirit(s);
@@ -244,7 +289,7 @@
   /* ---------- spirits ---------- */
 
   function spawnSpirit(s) {
-    const free = D.TILES.map((_, i) => i).filter((i) => i !== 0 && i !== D.HOSPITAL && !s.spirits.some((x) => x.pos === i));
+    const free = mapOf(s).tiles.map((_, i) => i).filter((i) => i !== 0 && i !== mapOf(s).hospital && !s.spirits.some((x) => x.pos === i));
     if (!free.length) return;
     const id = pick(s, Object.keys(D.SPIRITS));
     const pos = pick(s, free);
@@ -352,24 +397,43 @@
 
   function sendToHospital(s, idx) {
     const p = s.players[idx];
-    s.moves.push({ player: idx, path: [D.HOSPITAL], kind: 'jump' });
-    p.pos = D.HOSPITAL;
+    const h = mapOf(s).hospital;
+    s.moves.push({ player: idx, path: [h], kind: 'jump' });
+    p.pos = h;
     p.hospital = D.HOSPITAL_TURNS;
     log(s, 'hospital', { p: idx }, { n: D.HOSPITAL_TURNS });
     event(s, 'hospital', { player: idx });
     if (idx === s.current && s.phase !== 'gameOver') s.phase = 'postMove';
   }
 
-  /** Step `steps` tiles (negative = backwards). Returns false if the move ended in hospital. */
-  function move(s, idx, steps) {
+  /**
+   * Walk `left` steps (back = against the way the player faces, as on a
+   * "move back" chance card). At a fork the walk pauses in phase 'fork' until
+   * the player picks a road; `first` is that choice when resuming.
+   * Returns 'done', 'hospital' or 'fork'.
+   */
+  function walk(s, idx, left, back, first) {
     const p = s.players[idx];
-    const dir = steps > 0 ? 1 : -1;
+    const dir = back ? -p.dir : p.dir;
     const path = [];
-    for (let k = 0; k < Math.abs(steps); k++) {
-      p.pos = (p.pos + dir + N) % N;
+    let nextTile = first;
+    while (left > 0) {
+      if (nextTile === undefined) {
+        const options = exits(s, p.pos, dir);
+        if (options.length > 1) {
+          if (path.length) s.moves.push({ player: idx, path, kind: 'walk' });
+          s.phase = 'fork';
+          s.pending = { type: 'fork', player: idx, left, back: !!back, options: options.slice() };
+          return 'fork';
+        }
+        nextTile = options[0];
+      }
+      p.pos = nextTile;
+      nextTile = undefined;
+      left -= 1;
       path.push(p.pos);
-      if (idx === s.current && D.BANKS.includes(p.pos)) s.bankAccess = true;
-      if (dir > 0 && p.pos === 0) {
+      if (idx === s.current && mapOf(s).banks.includes(p.pos)) s.bankAccess = true;
+      if (!back && p.pos === 0) {
         p.cash += D.SALARY;
         log(s, 'passStart', { p: idx }, { m: D.SALARY });
         event(s, 'salary', { player: idx });
@@ -387,8 +451,13 @@
         s.moves.push({ player: idx, path, kind: 'walk' });
         log(s, 'mine', { p: idx }, { t: p.pos });
         event(s, 'mine', { player: idx });
+        if (p.vehicle === 'car') {
+          p.garage = p.garage.filter((v) => v !== 'car');
+          p.vehicle = 'scooter';
+          log(s, 'carWrecked', { p: idx });
+        }
         sendToHospital(s, idx);
-        return false;
+        return 'hospital';
       }
       if (block === 'roadblock') {
         delete s.blocks[p.pos];
@@ -398,7 +467,12 @@
       }
     }
     s.moves.push({ player: idx, path, kind: 'walk' });
-    return true;
+    return 'done';
+  }
+
+  /** Walk, then deal with the tile reached (unless the walk paused at a fork or ended in hospital). */
+  function moveAndLand(s, idx, steps, back, first) {
+    if (walk(s, idx, steps, back, first) === 'done') land(s, idx);
   }
 
   function giveItem(s, idx, item) {
@@ -438,14 +512,14 @@
   function land(s, idx) {
     const p = s.players[idx];
     const i = p.pos;
-    const t = tile(i);
+    const t = tile(s, i);
     s.lastLanded = i;
     log(s, 'landsOn', { p: idx }, { t: i });
     switch (t.type) {
       case 'land': {
         const L = s.land[i];
         if (L.owner === null) {
-          if (p.cash >= price(i)) {
+          if (p.cash >= price(s, i)) {
             s.phase = 'decide';
             s.pending = { type: 'buy', tile: i };
             return;
@@ -479,6 +553,13 @@
       case 'shop':
         s.phase = 'shop';
         return;
+      case 'garage':
+        if (!p.garage.includes('car') && p.cash >= D.VEHICLES.car.price) {
+          s.phase = 'decide';
+          s.pending = { type: 'car', tile: i };
+          return;
+        }
+        break;
       case 'lottery':
         if (p.tickets.length < D.TICKETS_PER_MONTH && p.cash >= D.TICKET_PRICE) {
           s.phase = 'lottery';
@@ -531,7 +612,7 @@
         sendToHospital(s, idx);
         break;
       case 'move':
-        if (move(s, idx, e.steps)) land(s, idx);
+        moveAndLand(s, idx, Math.abs(e.steps), e.steps < 0);
         break;
       case 'percent':
         p.cash += Math.min(e.cap, round10(p.cash * e.pct));
@@ -556,7 +637,7 @@
     const ids = alive(s);
     let d = null;
     let st = null;
-    if (e.type === 'districtDown' || e.type === 'districtUp') d = pick(s, Object.keys(D.DISTRICTS));
+    if (e.type === 'districtDown' || e.type === 'districtUp') d = pick(s, Object.keys(mapOf(s).districts));
     if (e.type === 'stockMove') st = pick(s, Object.keys(D.STOCKS));
     s.lastCard = { kind: 'news', id: item.id, d, st, turn: s.turnCount };
     log(s, 'news', { nw: item.id, d, st });
@@ -572,10 +653,10 @@
         ids.forEach((i) => { s.players[i].points += e.amount; });
         break;
       case 'districtDown':
-        districtTiles[d].forEach((i) => { if (s.land[i].level > 0) s.land[i].level -= 1; });
+        districtTiles(s, d).forEach((i) => { if (s.land[i].level > 0) s.land[i].level -= 1; });
         break;
       case 'districtUp':
-        districtTiles[d].forEach((i) => { if (s.land[i].owner !== null && s.land[i].level < D.MAX_LEVEL) s.land[i].level += 1; });
+        districtTiles(s, d).forEach((i) => { if (s.land[i].owner !== null && s.land[i].level < D.MAX_LEVEL) s.land[i].level += 1; });
         break;
       case 'stockMove':
         jolt(s, st, e.pct);
@@ -624,7 +705,7 @@
     }
     s.current = n;
     s.phase = 'preRoll';
-    s.bankAccess = D.BANKS.includes(s.players[n].pos);
+    s.bankAccess = mapOf(s).banks.includes(s.players[n].pos);
     s.tradesThisTurn = 0;
     log(s, 'turnOf', { p: n });
     event(s, 'turn', { player: n });
@@ -637,32 +718,54 @@
     }
   }
 
+  /** The lowest and highest roll the Remote Dice can pick for this player right now. */
+  const remoteRange = (s, idx) => [diceCount(s, idx), 6 * diceCount(s, idx)];
+
+  /** Split a total into `n` dice faces (for showing a remote-controlled roll). */
+  function facesFor(total, n) {
+    const out = [];
+    let left = total;
+    for (let k = n; k > 0; k--) {
+      const f = Math.min(6, left - (k - 1));
+      out.push(f);
+      left -= f;
+    }
+    return out;
+  }
+
   function doRoll(s) {
     const idx = s.current;
     const p = s.players[idx];
+    const n = diceCount(s, idx);
     let steps;
+    if (p.stay) {
+      p.stay = false;
+      s.dice = [];
+      log(s, 'stays', { p: idx });
+      s.phase = 'moving';
+      land(s, idx);
+      if (s.phase === 'moving') s.phase = 'postMove';
+      return;
+    }
     if (p.turtle > 0) {
       p.turtle -= 1;
       steps = 1;
       s.dice = [1];
       log(s, 'turtleStep', { p: idx });
     } else if (p.remote) {
-      steps = p.remote;
-      const a = Math.min(6, steps - 1);
-      s.dice = [a, steps - a];
+      const [lo, hi] = remoteRange(s, idx);
+      steps = Math.max(lo, Math.min(hi, p.remote));
+      s.dice = facesFor(steps, n);
       p.remote = null;
       log(s, 'remoteRoll', { p: idx }, { n: steps });
-    } else if (spiritOf(s, idx) === 'snail') {
-      s.dice = [die(s)];
-      steps = s.dice[0];
-      log(s, 'snailRoll', { p: idx }, { n: steps });
     } else {
-      s.dice = [die(s), die(s)];
-      steps = s.dice[0] + s.dice[1];
-      log(s, 'rolls', { p: idx }, { n: steps });
+      s.dice = Array.from({ length: n }, () => die(s));
+      steps = s.dice.reduce((a, b) => a + b, 0);
+      if (n < D.VEHICLES[p.vehicle].dice) log(s, 'snailRoll', { p: idx }, { n: steps });
+      else log(s, 'rolls', { p: idx }, { n: steps });
     }
     s.phase = 'moving';
-    if (move(s, idx, steps)) land(s, idx);
+    moveAndLand(s, idx, steps, false);
     if (s.phase === 'moving') s.phase = 'postMove';
   }
 
@@ -676,7 +779,9 @@
     if (def.target === 'passive') return 'This card works automatically.';
     const t = a.target || {};
     const targets = itemTargets(s, idx, id);
-    if (def.target === 'value' && !(Number.isInteger(t.value) && t.value >= 2 && t.value <= 12)) return 'Choose a number from 2 to 12.';
+    const [lo, hi] = remoteRange(s, idx);
+    if (def.target === 'value' && !(Number.isInteger(t.value) && t.value >= lo && t.value <= hi)) return 'Choose a number your dice can roll.';
+    if (id === 'stay' && p.stay) return 'You are already staying put.';
     if (def.target === 'tile' && !targets.includes(t.tile)) return 'Choose one of the highlighted tiles.';
     if (def.target === 'player' && !targets.includes(t.player)) return 'Choose another player.';
 
@@ -742,6 +847,19 @@
         log(s, 'swapped', { p: idx }, { p: t.player });
         break;
       }
+      case 'uturn': {
+        const v = s.players[t.player];
+        v.dir = -v.dir;
+        if (t.player === idx) log(s, 'used', { p: idx }, { i: id });
+        else log(s, 'usedOn', { p: idx }, { i: id }, { p: t.player });
+        log(s, 'turnsAround', { p: t.player });
+        event(s, 'uturn', { player: t.player });
+        break;
+      }
+      case 'stay':
+        p.stay = true;
+        log(s, 'used', { p: idx }, { i: id });
+        break;
       case 'turtle':
         s.players[t.player].turtle = D.TURTLE_TURNS;
         log(s, 'usedOn', { p: idx }, { i: id }, { p: t.player });
@@ -771,13 +889,39 @@
       case 'useItem':
         if (s.phase !== 'preRoll') return 'Cards can only be used before rolling.';
         return useItem(s, actor, a);
+      case 'chooseRoad': {
+        if (s.phase !== 'fork') return 'There is no fork here.';
+        const { left, back, options } = s.pending;
+        if (!options.includes(a.tile)) return 'Choose one of the roads.';
+        s.pending = null;
+        s.phase = 'moving';
+        log(s, 'takesRoad', { p: actor }, { t: a.tile });
+        moveAndLand(s, actor, left, back, a.tile);
+        if (s.phase === 'moving') s.phase = 'postMove';
+        return '';
+      }
+      case 'setVehicle': {
+        if (s.phase !== 'preRoll') return 'Choose your vehicle before rolling.';
+        if (!p.garage.includes(a.vehicle)) return 'You do not own that vehicle.';
+        if (p.vehicle === a.vehicle) return '';
+        p.vehicle = a.vehicle;
+        log(s, 'vehicle', { p: actor }, { v: a.vehicle });
+        event(s, 'vehicle', { player: actor });
+        return '';
+      }
       case 'decide': {
         if (s.phase !== 'decide') return 'Nothing to decide.';
         const { type, tile: i } = s.pending;
-        if (a.yes && type === 'buy' && p.cash >= price(i)) {
-          p.cash -= price(i);
+        if (a.yes && type === 'car' && p.cash >= D.VEHICLES.car.price) {
+          p.cash -= D.VEHICLES.car.price;
+          p.garage.push('car');
+          p.vehicle = 'car';
+          log(s, 'buyCar', { p: actor }, { m: D.VEHICLES.car.price });
+          event(s, 'buy', { player: actor });
+        } else if (a.yes && type === 'buy' && p.cash >= price(s, i)) {
+          p.cash -= price(s, i);
           s.land[i].owner = actor;
-          log(s, 'buy', { p: actor }, { t: i }, { m: price(i) });
+          log(s, 'buy', { p: actor }, { t: i }, { m: price(s, i) });
           event(s, 'buy', { player: actor });
         } else if (a.yes && type === 'upgrade' && p.cash >= upgradeCostFor(s, actor, i)) {
           const cost = upgradeCostFor(s, actor, i);
@@ -902,9 +1046,9 @@
 
   const Engine = {
     createGame, dispatch, getActor, getContext,
-    price, upgradeCost, toll, landValue, netWorth, ownedBy, alive, distance,
+    price, upgradeCost, toll, landValue, netWorth, ownedBy, alive, mapOf, tile,
     itemTargets, blockTargets, districtTiles, dateOf, upgradeCostFor,
-    stockValue, loanRoom, landTotal,
+    stockValue, loanRoom, landTotal, exits, isFork, routes, diceCount, remoteRange,
   };
   if (isNode) module.exports = Engine;
   else (root.FR = root.FR || {}).Engine = Engine;
