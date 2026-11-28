@@ -1,7 +1,9 @@
 # Estate Empire
 
 A property-trading board game for the browser with the standard rules, where
-the **board style** can be swapped. The first style is **Countries of the World**.
+the **board style** can be swapped. Three styles are included: **Countries of the World**,
+**Three Kingdoms** (三国演义), with cities, gates and episodes from the classic novel, and
+**US States**, a road trip across America linked by famous highways.
 
 Play with 2–8 players on one screen. Any seat can be a human or a computer bot.
 The game is in **English** or **Simplified Chinese (简体中文)**: switch on the setup screen,
@@ -10,7 +12,11 @@ with the 🔊 button.
 
 **Keyboard:** R or Space rolls, B buys, A auctions, E ends the turn, P / C leave jail,
 1–4 raise an auction bid, D drops out, Y / N answer a trade, T trades, M builds or mortgages,
-S toggles sound, L switches language, and ? (or H) lists every shortcut. Buttons show their key.
+S toggles sound, L switches language, + / − change the text size, and ? (or H) lists every
+shortcut. Buttons show their key.
+
+**Text size:** Menu → Text size offers Normal, Large and Extra large, handy when the game is
+projected on a TV. Long place names shrink or hyphenate to fit their space.
 
 ## Run it
 
@@ -54,6 +60,10 @@ js/i18n.js              interface languages (English is the key; Chinese text an
 js/sound.js             synthesised sound effects (Web Audio, no files)
 js/themes/countries.js  the "Countries of the World" board style
 js/themes/countries.zh.js  its Chinese names, cards and country info
+js/themes/threekingdoms.js     the "Three Kingdoms" board style
+js/themes/threekingdoms.zh.js  its Chinese text
+js/themes/usstates.js          the "US States" board style
+js/themes/usstates.zh.js       its Chinese text
 js/ui.js                setup screen, board, dialogs, bot loop
 tests/rules.js          targeted rule tests          → node tests/rules.js
 tests/simulate.js       hundreds of all-bot games    → node tests/simulate.js

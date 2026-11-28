@@ -34,7 +34,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
 button.big { font-size: 1.15em; padding: 0.65em 1.5em; }
 button.ghost { background: transparent; border-color: rgba(0, 0, 0, 0.18); }
-button.small { font-size: 0.8rem; padding: 0.3em 0.7em; }
+button.small { font-size: 0.9rem; padding: 0.3em 0.7em; }
 button.danger-btn { background: var(--danger); border-color: var(--danger); color: #fff; }
 .icon-btn { padding: 0.35em 0.6em; }
 input[type='number'], input:not([type]), select {
@@ -142,14 +142,16 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 0.15cqw; padding: 0.25cqw; text-align: center;
 }
-.cell .icon { font-size: 2.7cqw; line-height: 1; font-family: var(--emoji); }
-.cell .name { font-size: 1.28cqw; font-weight: 750; line-height: 1.05; overflow-wrap: break-word; hyphens: auto; }
-.cell .sub { font-size: 1.12cqw; color: #3d4a52; font-weight: 600; line-height: 1.05; }
+.cell .icon { font-size: 2.4cqw; line-height: 1; font-family: var(--emoji); }
+/* Names never break mid-word; ui.js shrinks a name that doesn't fit its space. */
+.cell .name { font-size: calc(1.75cqw * var(--fs, 1)); font-weight: 750; line-height: 1.08; overflow-wrap: normal; word-break: normal; max-width: 100%; }
+.cell .sub { font-size: calc(1.5cqw * var(--fs, 1)); color: #26323a; font-weight: 700; line-height: 1.05; white-space: nowrap; }
 .cell .sub b { font-weight: 600; }
-.corner .icon { font-size: 4.6cqw; }
-.corner .name { font-size: 1.55cqw; }
-.corner .sub { font-size: 1.1cqw; padding: 0 0.6cqw; }
-.t-chance .icon, .t-chest .icon { font-size: 3cqw; }
+.side-corner .cell-body { padding: 0.6cqw; }
+.side-corner .icon { font-size: 4cqw; }
+.side-corner .name { font-size: calc(1.95cqw * var(--fs, 1)); }
+.side-corner .sub { font-size: calc(1.3cqw * var(--fs, 1)); white-space: normal; line-height: 1.15; }
+.t-chance .icon, .t-chest .icon { font-size: 2.8cqw; }
 .cell .owner { position: absolute; }
 .side-bottom .owner { left: 0; right: 0; bottom: 0; height: 0.7cqw; }
 .side-top .owner { left: 0; right: 0; top: 0; height: 0.7cqw; }
@@ -190,7 +192,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   background: var(--center);
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 1cqw; padding: 2cqw; overflow: auto; text-align: center;
-  font-size: clamp(11px, 1.85cqw, 20px);
+  font-size: clamp(13px, calc(2.3cqw * var(--fs, 1)), 30px);
 }
 .center p { margin: 0; }
 .center-brand { display: flex; align-items: center; gap: 0.6em; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.85em; color: var(--accent); }
@@ -237,7 +239,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .side { background: var(--panel); display: flex; flex-direction: column; min-height: 0; border-left: 1px solid rgba(0, 0, 0, 0.2); }
 .side-head { display: flex; align-items: center; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .brand { font-weight: 800; flex: 1; min-width: 0; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.side-head button { white-space: nowrap; flex: none; }
+.side-head { gap: 4px; }
+.side-head button { white-space: nowrap; flex: none; font-size: clamp(12px, 0.9rem, 15px); padding: 0.3em 0.55em; }
 .players { padding: 10px; display: flex; flex-direction: column; gap: 8px; overflow: auto; flex: 0 1 auto; min-height: 0; }
 .player { background: #fff; border-radius: 10px; padding: 8px 10px; border: 1px solid var(--line); border-left: 5px solid var(--pc); }
 .player.current { box-shadow: 0 0 0 2px var(--pc); }
@@ -246,8 +249,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .ptoken { width: 26px; height: 26px; border-radius: 50%; background: var(--pc); display: grid; place-items: center; font-size: 14px; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); font-family: var(--emoji); flex: none; }
 .pname { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag { font-size: 0.65rem; font-weight: 800; background: #e8eef0; color: var(--muted); padding: 1px 5px; border-radius: 4px; }
+.pname, .pcash { font-size: 1.08rem; }
 .pcash { font-weight: 800; font-variant-numeric: tabular-nums; }
-.pmeta { font-size: 0.78rem; color: var(--muted); margin: 2px 0 0 32px; }
+.pmeta { font-size: 0.9rem; color: var(--muted); margin: 2px 0 0 32px; }
 .chips { display: flex; flex-wrap: wrap; gap: 3px; margin: 6px 0 0 32px; }
 .chip {
   position: relative; padding: 0; width: 26px; height: 22px; border-radius: 5px; font-size: 13px;
@@ -255,9 +259,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 }
 .chip.m { opacity: 0.4; }
 .chip sup { position: absolute; top: -4px; right: -3px; background: var(--ink); color: #fff; font-size: 9px; border-radius: 6px; padding: 1px 3px; font-family: var(--font); }
-.bankline { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 14px; font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.bankline select { padding: 2px 4px; font-size: 0.82rem; }
-.log { flex: 1; overflow: auto; margin: 0; padding: 8px 14px 16px 14px; list-style: none; font-size: 0.82rem; min-height: 96px; }
+.bankline { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 14px; font-size: 0.92rem; color: var(--muted); flex-wrap: wrap; row-gap: 4px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.bankline select { padding: 2px 4px; font-size: 0.92rem; }
+.log { flex: 1; overflow: auto; margin: 0; padding: 8px 14px 16px 14px; list-style: none; font-size: 0.98rem; min-height: 96px; }
 .log li { padding: 4px 0; border-bottom: 1px dashed var(--line); line-height: 1.35; }
 .log li:first-child { font-weight: 600; }
 .log .ptag { border-bottom-width: 2px; }
@@ -387,7 +391,7 @@ table.rents td:last-child { text-align: right; font-weight: 700; font-variant-nu
   .player { padding: 6px 8px; }
   .pmeta { margin-top: 0; }
   .chips { margin-top: 4px; }
-  .chip { width: 24px; height: 20px; font-size: 12px; border-top-width: 4px; }
+  .chip { width: 26px; height: 22px; font-size: 14px; border-top-width: 4px; }
   .bankline { padding: 6px 12px; }
 }
 
@@ -396,7 +400,7 @@ table.rents td:last-child { text-align: right; font-weight: 700; font-variant-nu
 .lang-seg { border-color: rgba(255, 255, 255, 0.35); }
 .lang-seg button { background: transparent; color: #fff; }
 .lang-seg button.on { background: #fff; color: var(--ink); }
-:lang(zh-Hans) .cell .name { word-break: keep-all; overflow-wrap: anywhere; }
+
 @media (min-width: 901px) and (max-width: 1180px) {
   .side-head .brand { visibility: hidden; }
 }
@@ -412,3 +416,8 @@ table.keys { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
 table.keys td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 table.keys td:first-child { white-space: nowrap; width: 1%; padding-right: 14px; }
 @media (hover: none) and (pointer: coarse) { kbd.hk:not(.big) { display: none; } }
+
+/* text size setting (Menu → Text size) */
+.size-seg { margin-top: 4px; }
+.size-seg button.on { background: var(--accent); color: #fff; }
+.bankline > * { white-space: nowrap; }

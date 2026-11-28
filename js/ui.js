@@ -19,6 +19,7 @@
   const DEFAULT_NAME = /^(Player|玩家) \d+$/;
   const BOT_NAMES = ['Ada', 'Bao', 'Chidi', 'Dara', 'Elif', 'Farid', 'Gia', 'Hugo'];
   const SPEEDS = { slow: 1400, normal: 650, fast: 200 };
+  const TEXT_SIZES = { normal: 1, large: 1.15, xlarge: 1.3 };
   const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 
   const store = {
@@ -35,6 +36,7 @@
     botTimer: null,
     anim: null, // set while a roll is being animated; app.s then holds a display copy
     speed: store.get('ee-speed') || 'normal',
+    textSize: TEXT_SIZES[store.get('ee-text')] ? store.get('ee-text') : 'normal',
     setup: {
       themeId: Object.keys(THEMES)[0],
       players: [
@@ -245,12 +247,67 @@
   /* ---------- top-level render ---------- */
 
   function render() {
+    document.documentElement.style.fontSize = `${16 * TEXT_SIZES[app.textSize]}px`;
     if (app.view === 'setup') renderSetup();
     else renderGame();
     renderModal();
     markHotkeys();
+    fitBoardText();
     scheduleBot();
   }
+
+  /**
+   * Shrink any space name that doesn't fit its cell (long single words such as
+   * "Mississippi"), instead of cutting it off or breaking it mid-word.
+   * Results are cached per name and cell size, so re-renders stay cheap.
+   */
+  const fitCache = new Map();
+
+  /** Put an optional hyphen (U+00AD) into long words, before a vowel near the middle: "Wash-ington". */
+  function softHyphenate(text) {
+    return text.replace(/[A-Za-z]{9,}/g, (w) => {
+      const vowel = (c) => /[aeiouy]/i.test(c);
+      let best = -1;
+      for (let i = 3; i <= w.length - 3; i++) {
+        if (!vowel(w[i - 1]) && vowel(w[i]) && (best < 0 || Math.abs(i - w.length / 2) < Math.abs(best - w.length / 2))) best = i;
+      }
+      if (best < 0) best = Math.ceil(w.length / 2);
+      return `${w.slice(0, best)}\u00AD${w.slice(best)}`;
+    });
+  }
+
+  function fitBoardText() {
+    if (app.view !== 'game') return;
+    root.querySelectorAll('.cell .name, .side-corner .sub').forEach((el) => {
+      const body = el.closest('.cell-body');
+      const orig = el.textContent;
+      const key = `${orig}|${body.clientWidth}x${body.clientHeight}|${app.textSize}`;
+      if (fitCache.has(key)) {
+        const f = fitCache.get(key);
+        if (f.html !== null) el.innerHTML = f.html;
+        el.style.fontSize = f.size;
+        return;
+      }
+      el.style.fontSize = '';
+      const base = parseFloat(getComputedStyle(el).fontSize);
+      let size = base;
+      let html = null;
+      const fits = () => el.scrollWidth <= el.clientWidth + 0.5 && body.scrollHeight <= body.clientHeight + 0.5;
+      const MIN_WHOLE = 10.5; // below this, hyphenate long words rather than keep shrinking
+      while (size > 7 && !fits()) {
+        size -= 0.5;
+        if (size < MIN_WHOLE && html === null && el.classList.contains('name') && /[A-Za-z]{9,}/.test(orig)) {
+          html = esc(softHyphenate(orig)); // start again at full size, now allowed to break with a hyphen
+          el.innerHTML = html;
+          size = base;
+        }
+        el.style.fontSize = `${size}px`;
+      }
+      fitCache.set(key, { size: el.style.fontSize, html });
+    });
+  }
+  let resizeTimer = null;
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(fitBoardText, 120); });
 
   /* ---------- keyboard shortcuts ---------- */
 
@@ -278,6 +335,7 @@
   const GLOBAL_KEYS = [
     ['s', 'S', 'sound', 'Sound on / off'],
     ['l', 'L', 'lang', 'Switch language'],
+    ['+', '+ −', 'textSize', 'Bigger / smaller text'],
     ['?', '? H', 'keys', 'Show these shortcuts'],
   ];
   const keyFor = (k) => k.length === 1 ? k.toLowerCase() : k;
@@ -299,11 +357,12 @@
     const key = e.code === 'Slash' ? '?' : keyFor(e.key || '');
     // Space rolls the dice, unless it would press a focused button.
     const k = key === ' ' && !(t.matches && t.matches('button, [role="button"]')) ? 'r' : key;
-    const global = GLOBAL_KEYS.find(([g]) => g === (k === '/' || k === 'h' ? '?' : k));
+    const alias = { '/': '?', h: '?', '=': '+', '-': '+', _: '+' };
+    const global = GLOBAL_KEYS.find(([g]) => g === (alias[k] || k));
     if (global) {
       const el = global[2] === 'lang'
         ? { dataset: { lang: Object.keys(I18N.LANGS).find((c) => c !== I18N.lang) } }
-        : null;
+        : global[2] === 'textSize' ? { dataset: { step: key === '-' || key === '_' ? -1 : 1 } } : null;
       clicks[global[2]](el);
       return true;
     }
@@ -667,7 +726,7 @@
     const soundLabel = SFX.muted ? tr('Turn sound on') : tr('Mute sound');
     const otherLang = Object.keys(I18N.LANGS).find((c) => c !== I18N.lang);
     root.innerHTML = `
-      <div class="game" style="--table:${st.table};--board-bg:${st.board};--cell:${st.cell};--center:${st.center};--ink:${st.ink};--accent:${st.accent}">
+      <div class="game" style="--fs:${TEXT_SIZES[app.textSize]};--table:${st.table};--board-bg:${st.board};--cell:${st.cell};--center:${st.center};--ink:${st.ink};--accent:${st.accent}">
         <main class="board-wrap">
           <div class="board ${app.anim ? 'animating' : ''}">${cells}<section class="center">${centerHTML()}</section></div>
         </main>
@@ -1012,6 +1071,9 @@
     return `<div class="modal-title"><h3>${tr('Menu')}</h3></div>
       <div class="modal-body">
         <p class="small muted">${tr('The game saves automatically in this browser after every move.')}</p>
+        <p class="label">${tr('Text size')}</p>
+        <div class="seg size-seg">${Object.keys(TEXT_SIZES).map((k) => `<button class="${app.textSize === k ? 'on' : ''}" data-act="textSize" data-size="${k}">${tr({ normal: 'Normal', large: 'Large', xlarge: 'Extra large' }[k])}</button>`).join('')}</div>
+        <p class="label">${tr('Language')}</p>
         <div class="row wrap">
           ${Object.entries(I18N.LANGS).map(([code, label]) => `<button data-act="lang" data-lang="${code}" ${I18N.lang === code ? 'disabled' : ''}>${label}</button>`).join('')}
           <button data-act="rules">${tr('Rules')}</button>
@@ -1071,6 +1133,14 @@
 
     deed: (el) => { app.modal = { type: 'deed', pos: +el.dataset.pos }; renderModal(); },
     sound: () => { SFX.toggle(); render(); },
+    textSize: (el) => {
+      const keys = Object.keys(TEXT_SIZES);
+      const i = keys.indexOf(app.textSize);
+      const next = el && el.dataset.size ? el.dataset.size : keys[Math.max(0, Math.min(keys.length - 1, i + (el && el.dataset.step ? +el.dataset.step : 0)))];
+      app.textSize = next;
+      store.set('ee-text', next);
+      render();
+    },
     lang: (el) => {
       I18N.setLang(el.dataset.lang);
       // Rename default human names ("Player 1" ↔ "玩家 1") on the setup screen.
@@ -1120,7 +1190,7 @@
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-act]');
     if (!el || el.disabled) return;
-    if (app.anim && !['rules', 'deed', 'player', 'closeModal', 'sound', 'lang', 'keys'].includes(el.dataset.act)) return; // wait for the move to finish
+    if (app.anim && !['rules', 'deed', 'player', 'closeModal', 'sound', 'lang', 'keys', 'textSize'].includes(el.dataset.act)) return; // wait for the move to finish
     const fn = clicks[el.dataset.act];
     if (fn) fn(el, e);
   });

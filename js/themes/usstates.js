@@ -1,0 +1,162 @@
+/*
+ * Theme: US States — 22 states from the Great Plains to the coasts, linked by
+ * famous highways. Like every theme, this only changes how the board looks;
+ * prices, rents and rules come from js/board.js. Chinese text is in usstates.zh.js.
+ */
+(function (root) {
+  'use strict';
+
+  const R = (capital, nickname, statehood, city) => [['Capital', capital], ['Nickname', nickname], ['Statehood', statehood], ['Largest city', city]];
+
+  const theme = {
+    id: 'usstates',
+    name: 'US States',
+    description: 'Road-trip across America: buy up states, build houses and hotels, and own the great highways.',
+    emblem: '🇺🇸',
+    currency: '$',
+    houseIcon: '🏠',
+    hotelIcon: '🏨',
+    words: { house: 'house', hotel: 'hotel', railroad: 'highway', utility: 'dam' },
+
+    style: {
+      table: '#1b2a4a',
+      board: '#dfe7f1',
+      cell: '#fbfcfe',
+      center: 'radial-gradient(circle at 50% 45%, #f2f6fb 0%, #d5e0ee 75%)',
+      ink: '#14202e',
+      accent: '#b22234',
+    },
+
+    decks: {
+      chance: { name: 'Road Trip', icon: '🚙', color: '#b22234' },
+      chest: { name: 'Mailbox', icon: '📬', color: '#3c3b6e' },
+    },
+
+    groups: {
+      g1: { name: 'Great Plains', color: '#8b5a2b' },
+      g2: { name: 'Mountain West', color: '#7fc8e8' },
+      g3: { name: 'Deep South', color: '#d6559b' },
+      g4: { name: 'Midwest', color: '#f0912f' },
+      g5: { name: 'Southwest', color: '#d93a33' },
+      g6: { name: 'The West', color: '#efcc2a' },
+      g7: { name: 'Sun Belt', color: '#2f9e57' },
+      g8: { name: 'Coastal Giants', color: '#2a4fb0' },
+    },
+
+    // One entry per board position, 0–39.
+    spaces: [
+      { name: 'Start', icon: '🗺️', note: 'Collect {$:200} each time you pass' },
+      { name: 'Kansas', icon: '🌻' },
+      { name: 'Mailbox', icon: '📬' },
+      { name: 'Nebraska', icon: '🌽' },
+      { name: 'Federal Tax', icon: '🧾' },
+      { name: 'Route 66', icon: '🛣️' },
+      { name: 'Montana', icon: '🦬' },
+      { name: 'Road Trip', icon: '🚙' },
+      { name: 'Wyoming', icon: '♨️' },
+      { name: 'Idaho', icon: '🥔' },
+      { name: 'County Jail', icon: '🚔', note: 'Just visiting' },
+      { name: 'Mississippi', icon: '🎸' },
+      { name: 'Hoover Dam', icon: '⚡' },
+      { name: 'Alabama', icon: '🚀' },
+      { name: 'Louisiana', icon: '🎷' },
+      { name: 'Interstate 10', icon: '🛣️' },
+      { name: 'Ohio', icon: '🛩️' },
+      { name: 'Mailbox', icon: '📬' },
+      { name: 'Michigan', icon: '🚗' },
+      { name: 'Illinois', icon: '🌆' },
+      { name: 'Rest Stop', icon: '⛽', note: 'Take a break' },
+      { name: 'New Mexico', icon: '🎈' },
+      { name: 'Road Trip', icon: '🚙' },
+      { name: 'Arizona', icon: '🌵' },
+      { name: 'Nevada', icon: '🎰' },
+      { name: 'Interstate 80', icon: '🛣️' },
+      { name: 'Colorado', icon: '🏔️' },
+      { name: 'Oregon', icon: '🌲' },
+      { name: 'Grand Coulee Dam', icon: '💧' },
+      { name: 'Washington', icon: '🍎' },
+      { name: 'Pulled Over!', icon: '🚨', note: 'Go to County Jail' },
+      { name: 'Georgia', icon: '🍑' },
+      { name: 'Florida', icon: '🌴' },
+      { name: 'Mailbox', icon: '📬' },
+      { name: 'Texas', icon: '🤠' },
+      { name: 'Interstate 95', icon: '🛣️' },
+      { name: 'Road Trip', icon: '🚙' },
+      { name: 'New York', icon: '🗽' },
+      { name: 'Luxury Tax', icon: '💎' },
+      { name: 'California', icon: '🌉' },
+    ],
+
+    tokens: ['🚗', '🚚', '🏍️', '🚌', '🦅', '🐎', '🎸', '⚾'],
+
+    cards: {
+      c_go: 'Coast-to-coast road trip! Advance to {s:0} and collect {$:200}.',
+      c_24: 'Viva Las Vegas! Advance to {s:24}. If you pass {s:0}, collect {$:200}.',
+      c_11: 'Take a steamboat down the river. Advance to {s:11}. If you pass {s:0}, collect {$:200}.',
+      c_util: 'Power outage! Advance to the nearest dam. If unowned, you may buy it. If owned, roll the dice and pay the owner 10 times the roll.',
+      c_rail1: 'Hit the road! Advance to the nearest highway. If unowned, you may buy it. If owned, pay the owner twice the toll.',
+      c_rail2: 'Detour ahead. Advance to the nearest highway. If unowned, you may buy it. If owned, pay the owner twice the toll.',
+      c_div: 'Your diner franchise pays a dividend. Collect {$:50}.',
+      c_free: 'Released early for good behaviour. Get out of {s:10} free. Keep this card until needed or traded.',
+      c_back3: 'You missed your exit. Go back 3 spaces.',
+      c_jail: 'Speeding ticket! Go directly to {s:10}. Do not pass {s:0}. Do not collect {$:200}.',
+      c_repairs: 'Storm damage: pay {$:25} per house and {$:100} per hotel for repairs.',
+      c_fine: 'Parking ticket. Pay {$:15}.',
+      c_5: 'Get your kicks on {s:5}. If you pass {s:0}, collect {$:200}.',
+      c_39: 'Go west! Advance to {s:39}.',
+      c_chair: "You're elected governor. Pay each player {$:50} for the victory party.",
+      c_loan: 'Your savings bond matures. Collect {$:150}.',
+      e_go: 'Welcome home! Advance to {s:0} and collect {$:200}.',
+      e_error: 'A tax refund error in your favour. Collect {$:200}.',
+      e_doctor: "Doctor's bill. Pay {$:50}.",
+      e_stock: 'You sell your old pickup truck. Collect {$:50}.',
+      e_free: 'A friend posts your bail. Get out of {s:10} free. Keep this card until needed or traded.',
+      e_jail: 'Caught running a red light! Go directly to {s:10}. Do not pass {s:0}. Do not collect {$:200}.',
+      e_holiday: 'Holiday bonus! Collect {$:100}.',
+      e_refund: 'State tax refund. Collect {$:20}.',
+      e_bday: "It's the Fourth of July! Every player sends you {$:10} for fireworks.",
+      e_life: 'Blue ribbon at the state fair. Collect {$:100}.',
+      e_hospital: 'Hospital bill. Pay {$:100}.',
+      e_school: 'College tuition. Pay {$:50}.',
+      e_consult: 'You pick up some freelance work. Receive {$:25}.',
+      e_street: 'Road repairs: pay {$:40} per house and {$:115} per hotel.',
+      e_contest: 'Second place in the county chili cook-off. Collect {$:10}.',
+      e_inherit: 'Your great-aunt leaves you {$:100}.',
+    },
+
+    // Info cards shown beside each deed.
+    about: {
+      1: { rows: R('Topeka', 'The Sunflower State', '1861', 'Wichita'), fact: 'The geographic center of the lower 48 states is near Lebanon, Kansas.' },
+      3: { rows: R('Lincoln', 'The Cornhusker State', '1867', 'Omaha'), fact: 'The only state with a one-house legislature, which is officially nonpartisan.' },
+      6: { rows: R('Helena', 'The Treasure State', '1889', 'Billings'), fact: "Glacier National Park forms the world's first international peace park, shared with Canada." },
+      8: { rows: R('Cheyenne', 'The Equality State', '1890', 'Cheyenne'), fact: 'Wyoming gave women the vote in 1869, the first US territory or state to do so.' },
+      9: { rows: R('Boise', 'The Gem State', '1890', 'Boise'), fact: 'Idaho grows more potatoes than any other state.' },
+      11: { rows: R('Jackson', 'The Magnolia State', '1817', 'Jackson'), fact: 'The Mississippi Delta is known as the birthplace of the blues.' },
+      13: { rows: R('Montgomery', 'The Yellowhammer State', '1819', 'Huntsville'), fact: 'The Saturn V rocket that carried astronauts to the Moon was developed in Huntsville.' },
+      14: { rows: R('Baton Rouge', 'The Pelican State', '1812', 'New Orleans'), fact: 'New Orleans is the birthplace of jazz. Louisiana has parishes instead of counties.' },
+      16: { rows: R('Columbus', 'The Buckeye State', '1803', 'Columbus'), fact: 'Seven US presidents were born in Ohio, and the Wright brothers built their planes in Dayton.' },
+      18: { rows: R('Lansing', 'The Great Lakes State', '1837', 'Detroit'), fact: 'Michigan touches four of the five Great Lakes. Detroit is the Motor City.' },
+      19: { rows: R('Springfield', 'The Prairie State', '1818', 'Chicago'), fact: "Chicago's Home Insurance Building (1885) is often called the world's first skyscraper." },
+      21: { rows: R('Santa Fe', 'Land of Enchantment', '1912', 'Albuquerque'), fact: 'Santa Fe, founded in 1610, is the oldest and highest state capital in the US.' },
+      23: { rows: R('Phoenix', 'The Grand Canyon State', '1912', 'Phoenix'), fact: 'Most of Arizona does not use daylight saving time.' },
+      24: { rows: R('Carson City', 'The Silver State', '1864', 'Las Vegas'), fact: 'The driest state in the country, and home of the Las Vegas Strip.' },
+      26: { rows: R('Denver', 'The Centennial State', '1876', 'Denver'), fact: 'Colorado has the highest average elevation of any state. Denver is the Mile High City.' },
+      27: { rows: R('Salem', 'The Beaver State', '1859', 'Portland'), fact: 'Crater Lake, at 594 m deep, is the deepest lake in the United States.' },
+      29: { rows: R('Olympia', 'The Evergreen State', '1889', 'Seattle'), fact: "Washington grows most of the country's apples." },
+      31: { rows: R('Atlanta', 'The Peach State', '1788', 'Atlanta'), fact: 'Martin Luther King Jr. was born in Atlanta in 1929.' },
+      32: { rows: R('Tallahassee', 'The Sunshine State', '1845', 'Jacksonville'), fact: 'Most American crewed space flights have launched from Cape Canaveral and the Kennedy Space Center.' },
+      34: { rows: R('Austin', 'The Lone Star State', '1845', 'Houston'), fact: 'Texas was an independent republic from 1836 until it joined the US in 1845.' },
+      37: { rows: R('Albany', 'The Empire State', '1788', 'New York City'), fact: 'New York City was the first US capital. George Washington took office there in 1789.' },
+      39: { rows: R('Sacramento', 'The Golden State', '1850', 'Los Angeles'), fact: "The most populous state. As a country, its economy would rank among the world's five largest." },
+      5: { rows: [['Route', 'Chicago → Santa Monica'], ['Opened', '1926']], fact: 'Nicknamed the Mother Road, it carried families west in the 1930s. It was removed from the highway system in 1985.' },
+      15: { rows: [['Route', 'Santa Monica → Jacksonville'], ['Length', 'About 2,460 miles']], fact: 'The southernmost coast-to-coast interstate highway.' },
+      25: { rows: [['Route', 'San Francisco → New Jersey'], ['Length', 'About 2,900 miles']], fact: 'It follows much of the path of the first transcontinental railroad.' },
+      35: { rows: [['Route', 'Miami → Maine'], ['Length', 'About 1,900 miles']], fact: 'The main road of the East Coast, it runs through more states than any other interstate.' },
+      12: { rows: [['River', 'Colorado'], ['Completed', '1936']], fact: 'Built during the Great Depression, it holds back Lake Mead, the largest reservoir in the US.' },
+      28: { rows: [['River', 'Columbia'], ['Completed', '1942']], fact: 'The largest power station in the United States.' },
+    },
+  };
+
+  (root.EE = root.EE || {}).themes = root.EE.themes || {};
+  root.EE.themes[theme.id] = theme;
+})(this);

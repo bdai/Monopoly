@@ -204,6 +204,11 @@
     'Sound on / off': '打开 / 关闭声音',
     'Switch language': '切换语言',
     'Show these shortcuts': '显示快捷键列表',
+    'Bigger / smaller text': '放大 / 缩小文字',
+    'Text size': '文字大小',
+    'Normal': '标准',
+    'Large': '大',
+    'Extra large': '特大',
     'Close a window': '关闭窗口',
     "Keys only work for a human player's own actions, when the matching button is on screen.": '快捷键只对真人玩家自己的操作有效，且对应按钮需显示在屏幕上。',
 
