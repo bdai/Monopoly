@@ -4,6 +4,13 @@ A property-trading board game for the browser with the standard rules, where
 the **board style** can be swapped. The first style is **Countries of the World**.
 
 Play with 2–8 players on one screen. Any seat can be a human or a computer bot.
+The game is in **English** or **Simplified Chinese (简体中文)**: switch on the setup screen,
+in the menu, or with the button at the top of the side panel. Sound effects can be muted
+with the 🔊 button.
+
+**Keyboard:** R or Space rolls, B buys, A auctions, E ends the turn, P / C leave jail,
+1–4 raise an auction bid, D drops out, Y / N answer a trade, T trades, M builds or mortgages,
+S toggles sound, L switches language, and ? (or H) lists every shortcut. Buttons show their key.
 
 ## Run it
 
@@ -43,7 +50,10 @@ css/styles.css          all styling
 js/board.js             rules data: the 40 spaces, prices, rents, the card decks
 js/engine.js            the rules engine (a state machine over one JSON state)
 js/ai.js                computer players
+js/i18n.js              interface languages (English is the key; Chinese text and log patterns)
+js/sound.js             synthesised sound effects (Web Audio, no files)
 js/themes/countries.js  the "Countries of the World" board style
+js/themes/countries.zh.js  its Chinese names, cards and country info
 js/ui.js                setup screen, board, dialogs, bot loop
 tests/rules.js          targeted rule tests          → node tests/rules.js
 tests/simulate.js       hundreds of all-bot games    → node tests/simulate.js
@@ -63,6 +73,7 @@ A style changes only how the board looks. Prices and rules always come from
    In card text, `{s:24}` is the name of space 24 and `{$:200}` is an amount in your currency.
 6. Optionally add an info card for any space in `about`, keyed by board position:
    `rows` is a list of `[label, value]` pairs and `fact` is a one-line "Did you know?".
-7. Add `<script src="js/themes/cities.js"></script>` to `index.html`.
+7. For Chinese, add a `cities.zh.js` like `countries.zh.js` (anything missing falls back to English).
+8. Add `<script src="js/themes/cities.js"></script>` to `index.html`.
 
 The new style then appears on the setup screen.
