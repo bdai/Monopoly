@@ -18,6 +18,9 @@ shortcut. Buttons show their key.
 **Text size:** Menu → Text size offers Normal, Large and Extra large, handy when the game is
 projected on a TV. Long place names shrink or hyphenate to fit their space.
 
+This repo also holds a second, separate game, **Fortune Road (财富大道)**, an original
+Richman-style game in [`fortune/`](fortune/README.md).
+
 ## Run it
 
 Serve the folder with any static web server and open it:
