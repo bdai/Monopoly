@@ -27,7 +27,16 @@
   const die = (s) => 1 + Math.floor(rand(s) * 6);
   const pick = (s, list) => list[Math.floor(rand(s) * list.length)];
   const ITEM_IDS = Object.keys(D.ITEMS);
-  const randomItem = (s) => pick(s, ITEM_IDS);
+  const WEIGHT_TOTAL = ITEM_IDS.reduce((sum, id) => sum + (D.ITEMS[id].weight || 1), 0);
+  /** A random card; strong ones (with a low weight) turn up less often. */
+  function randomItem(s) {
+    let r = rand(s) * WEIGHT_TOTAL;
+    for (const id of ITEM_IDS) {
+      r -= D.ITEMS[id].weight || 1;
+      if (r < 0) return id;
+    }
+    return ITEM_IDS[ITEM_IDS.length - 1];
+  }
 
   /* ---------- helpers ---------- */
 
@@ -107,30 +116,48 @@
     return out;
   }
 
-  /** Tiles a roadblock or mine may go on: up to 8 steps ahead on any branch, not Start, not already blocked. */
-  function blockTargets(s, idx) {
+  /** Every tile up to `range` steps ahead of a player on any branch, nearest first. */
+  function tilesAhead(s, idx, range) {
     const p = s.players[idx];
     const seen = new Set([p.pos]);
     const out = [];
     let frontier = [p.pos];
-    for (let k = 1; k <= D.BLOCK_RANGE; k++) {
+    for (let k = 1; k <= range; k++) {
       const nextFrontier = [];
       frontier.forEach((i) => exits(s, i, p.dir).forEach((j) => {
         if (seen.has(j)) return;
         seen.add(j);
         nextFrontier.push(j);
-        if (j !== 0 && !s.blocks[j]) out.push(j);
+        out.push(j);
       }));
       frontier = nextFrontier;
     }
     return out;
   }
 
+  /** Tiles a roadblock or mine may go on: up to 8 steps ahead on any branch, not Start, not already blocked. */
+  const blockTargets = (s, idx) => tilesAhead(s, idx, D.BLOCK_RANGE).filter((j) => j !== 0 && !s.blocks[j]);
+  /** Blocks the Cleaner Robot would clear. */
+  const blocksAhead = (s, idx) => tilesAhead(s, idx, D.ROBOT_RANGE).filter((j) => s.blocks[j]);
+
+  const allied = (s, a, b) => (s.alliances || []).some((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+  const playersOn = (s, i) => alive(s).filter((k) => s.players[k].pos === i);
+
   const demolishTargets = (s, idx) => Object.keys(s.land).map(Number)
     .filter((i) => s.land[i].owner !== null && s.land[i].owner !== idx && s.land[i].level > 0);
+  // Missile: a rival's building, or a tile where a rival stands (not inside the hospital).
+  const missileTargets = (s, idx) => mapOf(s).tiles.map((_, i) => i).filter((i) => i !== mapOf(s).hospital
+    && ((s.land[i] && s.land[i].owner !== null && s.land[i].owner !== idx && s.land[i].level > 0)
+      || playersOn(s, i).some((k) => k !== idx)));
+  const swapTargets = (s, idx) => (ownedBy(s, idx).length ? Object.keys(s.land).map(Number)
+    .filter((i) => s.land[i].owner !== null && s.land[i].owner !== idx) : []);
+  const disasterTargets = (s) => Object.keys(s.land).map(Number).filter((i) => s.land[i].level > 0);
 
   function playerTargets(s, idx, item) {
     if (item === 'uturn') return alive(s);
+    if (item === 'bomb') return s.bomb ? [] : alive(s).filter((i) => i !== idx && !s.players[i].hospital);
+    if (item === 'freeze') return alive(s).filter((i) => i !== idx && !s.players[i].frozen);
+    if (item === 'alliance') return alive(s).filter((i) => i !== idx && !allied(s, idx, i));
     if (item === 'chime') return alive(s).filter((i) => s.players[i].spirit);
     if (item === 'swap') return alive(s).filter((i) => i !== idx && (s.players[i].spirit || s.players[idx].spirit));
     return alive(s).filter((i) => i !== idx && (item !== 'steal' || s.players[i].items.length > 0));
@@ -149,7 +176,13 @@
   /** What a card may target right now (list of tiles / players), or null if it needs none. */
   function itemTargets(s, idx, item) {
     const kind = D.ITEMS[item].target;
-    if (kind === 'tile') return item === 'demolish' ? demolishTargets(s, idx) : blockTargets(s, idx);
+    if (kind === 'tile') {
+      if (item === 'demolish') return demolishTargets(s, idx);
+      if (item === 'missile') return missileTargets(s, idx);
+      if (item === 'swapland') return swapTargets(s, idx);
+      if (item === 'disaster') return disasterTargets(s);
+      return blockTargets(s, idx);
+    }
     if (kind === 'player') return playerTargets(s, idx, item);
     return null;
   }
@@ -166,7 +199,7 @@
 
   function createGame({ players, maxRounds = 0, seed, map = 'classic' }) {
     const s = {
-      version: 2,
+      version: 3,
       map: D.MAPS[map] ? map : 'classic',
       seed: seed === undefined ? Date.now() >>> 0 : seed,
       rng: 0,
@@ -175,11 +208,13 @@
         cash: D.START_CASH, points: D.START_POINTS, pos: 0, items: [],
         hospital: 0, turtle: 0, remote: null, bankrupt: false, spirit: null,
         deposit: 0, loan: 0, stocks: {}, stockCost: {}, tickets: [],
-        dir: 1, vehicle: 'scooter', garage: ['walk', 'scooter'], stay: false,
+        dir: 1, vehicle: 'scooter', garage: ['walk', 'scooter'], stay: false, frozen: 0,
       })),
       land: {},
       blocks: {},
       spirits: [], // spirits waiting on the road: { id, pos }
+      bomb: null, // the time bomb: { holder, turns }
+      alliances: [], // { a, b, days }: no tolls between a and b
       market: {},
       lotteryPot: D.LOTTERY_SEED,
       lastDraw: null,
@@ -271,6 +306,8 @@
     p.stockCost = {};
     p.tickets = [];
     ownedBy(s, idx).forEach((i) => { s.land[i] = { owner: null, level: 0 }; });
+    if (s.bomb && s.bomb.holder === idx) s.bomb = null;
+    s.alliances = s.alliances.filter((x) => x.a !== idx && x.b !== idx);
     log(s, 'bankrupt', { p: idx });
     event(s, 'bankrupt', { player: idx });
     const left = alive(s);
@@ -316,6 +353,12 @@
         event(s, 'spiritGone', { player: i });
         p.spirit = null;
       }
+    });
+    s.alliances = s.alliances.filter((x) => {
+      x.days -= 1;
+      if (x.days > 0) return true;
+      log(s, 'allianceEnds', { p: x.a }, { p: x.b });
+      return false;
     });
     moveMarket(s);
     const date = dateOf(s.round);
@@ -438,6 +481,14 @@
         log(s, 'passStart', { p: idx }, { m: D.SALARY });
         event(s, 'salary', { player: idx });
       }
+      if (s.bomb && s.bomb.holder === idx) {
+        const catcher = playersOn(s, p.pos).find((k) => k !== idx && !s.players[k].hospital && spiritOf(s, k) !== 'owl');
+        if (catcher !== undefined) {
+          s.bomb.holder = catcher;
+          log(s, 'bombPassed', { p: idx }, { p: catcher });
+          event(s, 'bomb', { player: catcher });
+        }
+      }
       const waiting = s.spirits.findIndex((x) => x.pos === p.pos);
       if (waiting >= 0) attachSpirit(s, idx, s.spirits.splice(waiting, 1)[0].id);
       const block = s.blocks[p.pos];
@@ -495,6 +546,10 @@
     if (spiritOf(s, idx) === 'raincloud') amount *= 2;
     if (s.players[owner].hospital > 0) {
       log(s, 'ownerAway', { p: owner }, { p: idx });
+      return;
+    }
+    if (allied(s, idx, owner)) {
+      log(s, 'allyFree', { p: idx }, { p: owner });
       return;
     }
     const pass = p.items.indexOf('freepass');
@@ -701,6 +756,11 @@
         else log(s, 'lastHospital', { p: n });
         continue;
       }
+      if (p.frozen > 0) {
+        p.frozen -= 1;
+        log(s, 'frozenSkip', { p: n }, { n: p.frozen });
+        continue;
+      }
       break;
     }
     s.current = n;
@@ -731,6 +791,20 @@
       left -= f;
     }
     return out;
+  }
+
+  /** The bomb counts down at the end of each of its holder's turns, and goes off at zero. */
+  function tickBomb(s, idx) {
+    if (!s.bomb || s.bomb.holder !== idx) return;
+    s.bomb.turns -= 1;
+    if (s.bomb.turns > 0) {
+      log(s, 'bombTick', { p: idx }, { n: s.bomb.turns });
+      return;
+    }
+    s.bomb = null;
+    log(s, 'bombBoom', { p: idx });
+    event(s, 'mine', { player: idx });
+    sendToHospital(s, idx);
   }
 
   function doRoll(s) {
@@ -785,11 +859,21 @@
     if (def.target === 'tile' && !targets.includes(t.tile)) return 'Choose one of the highlighted tiles.';
     if (def.target === 'player' && !targets.includes(t.player)) return 'Choose another player.';
 
+    if (id === 'robot' && !blocksAhead(s, idx).length) return 'Nothing to clean up ahead.';
+    let victim = null;
+    if (def.target === 'player' && id !== 'alliance') victim = t.player;
+    if (id === 'demolish' || id === 'swapland') victim = s.land[t.tile].owner;
+    if (id === 'buyout') {
+      const L = s.land[p.pos];
+      if (!L || L.owner === null || L.owner === idx) return "Stand on another player's lot to buy it out.";
+      if (p.cash < landValue(s, p.pos)) return 'Not enough cash.';
+      victim = L.owner;
+    }
+
     p.items.splice(a.index, 1);
     s.usedThisTurn += 1;
     event(s, 'useItem', { player: idx, item: id });
     // The Guardian Owl shields its player from other people's cards.
-    const victim = def.target === 'player' ? t.player : id === 'demolish' ? s.land[t.tile].owner : null;
     if (victim !== null && victim !== idx && spiritOf(s, victim) === 'owl') {
       log(s, 'usedOn', { p: idx }, { i: id }, { p: victim });
       log(s, 'owlBlocks', { p: victim });
@@ -859,6 +943,75 @@
       case 'stay':
         p.stay = true;
         log(s, 'used', { p: idx }, { i: id });
+        break;
+      case 'bomb':
+        s.bomb = { holder: t.player, turns: D.BOMB_TURNS };
+        log(s, 'usedOn', { p: idx }, { i: id }, { p: t.player });
+        log(s, 'bombPlanted', { p: t.player }, { n: D.BOMB_TURNS });
+        event(s, 'bomb', { player: t.player });
+        break;
+      case 'robot': {
+        const cleared = blocksAhead(s, idx);
+        cleared.forEach((i) => { delete s.blocks[i]; });
+        log(s, 'used', { p: idx }, { i: id });
+        log(s, 'robotCleaned', { n: cleared.length });
+        break;
+      }
+      case 'missile': {
+        const i = t.tile;
+        log(s, 'usedAt', { p: idx }, { i: id }, { t: i });
+        event(s, 'missile', { player: idx });
+        const L = s.land[i];
+        if (L && L.owner !== null && L.level > 0) {
+          if (L.owner !== idx && spiritOf(s, L.owner) === 'owl') log(s, 'owlBlocks', { p: L.owner });
+          else {
+            L.level = Math.max(0, L.level - D.MISSILE_LEVELS);
+            log(s, 'missileHit', { t: i }, { lv: L.level });
+          }
+        }
+        playersOn(s, i).filter((k) => k !== idx).forEach((k) => {
+          if (spiritOf(s, k) === 'owl') log(s, 'owlBlocks', { p: k });
+          else sendToHospital(s, k);
+        });
+        break;
+      }
+      case 'freeze':
+        s.players[t.player].frozen = D.FREEZE_TURNS;
+        log(s, 'usedOn', { p: idx }, { i: id }, { p: t.player });
+        log(s, 'frozen', { p: t.player }, { n: D.FREEZE_TURNS });
+        break;
+      case 'buyout': {
+        const i = p.pos;
+        const owner = s.land[i].owner;
+        const value = landValue(s, i);
+        p.cash -= value;
+        s.players[owner].cash += value;
+        s.land[i].owner = idx;
+        log(s, 'boughtOut', { p: idx }, { t: i }, { p: owner }, { m: value });
+        event(s, 'buy', { player: idx });
+        break;
+      }
+      case 'swapland': {
+        const theirs = t.tile;
+        const owner = s.land[theirs].owner;
+        const mine = ownedBy(s, idx).sort((a, b) => landValue(s, a) - landValue(s, b))[0];
+        s.land[theirs].owner = idx;
+        s.land[mine].owner = owner;
+        log(s, 'landSwapped', { p: idx }, { t: mine }, { p: owner }, { t: theirs });
+        event(s, 'buy', { player: idx });
+        break;
+      }
+      case 'disaster': {
+        const d = tile(s, t.tile).d;
+        log(s, 'used', { p: idx }, { i: id });
+        log(s, 'quake', { ds: d });
+        event(s, 'missile', { player: idx });
+        districtTiles(s, d).forEach((i) => { if (s.land[i].level > 0) s.land[i].level -= 1; });
+        break;
+      }
+      case 'alliance':
+        s.alliances.push({ a: idx, b: t.player, days: D.ALLIANCE_DAYS });
+        log(s, 'allied', { p: idx }, { p: t.player }, { n: D.ALLIANCE_DAYS });
         break;
       case 'turtle':
         s.players[t.player].turtle = D.TURTLE_TURNS;
@@ -1027,6 +1180,7 @@
         return '';
       case 'endTurn':
         if (s.phase !== 'postMove') return 'Finish this step first.';
+        tickBomb(s, actor);
         nextTurn(s);
         return '';
       default:
@@ -1049,6 +1203,7 @@
     price, upgradeCost, toll, landValue, netWorth, ownedBy, alive, mapOf, tile,
     itemTargets, blockTargets, districtTiles, dateOf, upgradeCostFor,
     stockValue, loanRoom, landTotal, exits, isFork, routes, diceCount, remoteRange,
+    blocksAhead, allied, playersOn,
   };
   if (isNode) module.exports = Engine;
   else (root.FR = root.FR || {}).Engine = Engine;

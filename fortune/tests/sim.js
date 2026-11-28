@@ -45,6 +45,11 @@ function check(s, where) {
     if (!f || f.left < 1 || f.options.length < 2 || f.options.join() !== want.join()) fail('bad fork');
   }
   Object.keys(s.land).forEach((i) => { if (M.tiles[i].type !== 'land') fail('land record on a non-land tile'); });
+  if (s.bomb && (s.players[s.bomb.holder].bankrupt || s.bomb.turns < 1 || s.bomb.turns > D.BOMB_TURNS)) fail('bad time bomb');
+  s.alliances.forEach((x) => {
+    if (x.a === x.b || x.days < 1 || x.days > D.ALLIANCE_DAYS || s.players[x.a].bankrupt || s.players[x.b].bankrupt) fail('bad alliance');
+  });
+  s.players.forEach((p) => { if (p.frozen < 0 || p.frozen > D.FREEZE_TURNS) fail(`bad freeze on ${p.name}`); });
   if (s.lotteryPot < 0) fail('negative lottery pot');
   Object.entries(s.market).forEach(([id, m]) => {
     if (!(m.price >= D.STOCK_MIN)) fail(`bad price for ${id}`);
@@ -93,6 +98,8 @@ const moneyKeys = ['deposit', 'withdraw', 'borrow', 'repay', 'interest', 'loanIn
 console.log('money events:', Object.fromEntries(moneyKeys.map((k) => [k, logCounts[k] || 0])));
 const pickKeys = ['spiritJoins', 'spiritLeaves', 'owlBlocks', 'mineFizzle', 'upgradeFree', 'snailRoll', 'mothBites', 'chimeAway', 'swapped', 'newMonth'];
 console.log('spirit events (last 250 log lines per game):', Object.fromEntries(pickKeys.map((k) => [k, logCounts[k] || 0])));
+const cardKeys = ['bombPassed', 'bombBoom', 'robotCleaned', 'missileHit', 'frozenSkip', 'boughtOut', 'landSwapped', 'quake', 'allyFree', 'allianceEnds'];
+console.log('stage 5 card events:', Object.fromEntries(cardKeys.map((k) => [k, logCounts[k] || 0])));
 const moveKeys = ['takesRoad', 'vehicle', 'buyCar', 'carWrecked', 'turnsAround', 'stays'];
 console.log('movement events:', Object.fromEntries(moveKeys.map((k) => [k, logCounts[k] || 0])), 'games per map:', mapGames);
 if (finished < GAMES * 0.95) { console.error('Too many games did not finish.'); process.exit(1); }

@@ -221,7 +221,8 @@
     { name: T('Skyscraper', '摩天楼'), icon: '🏙️' },
   ];
 
-  // Item cards. `cost` is in points; `target` is what the player must choose.
+  // Item cards. `cost` is in points; `target` is what the player must choose;
+  // `weight` makes strong cards rarer in gift boxes and chance draws (default 1).
   const ITEMS = {
     remote: { icon: '🎲', cost: 30, target: 'value', name: T('Remote Dice', '遥控骰子'), desc: T('Choose your next roll (from 1 to 6 per die you roll).', '自己决定下一次掷出的点数（每颗骰子 1–6 点）。') },
     roadblock: { icon: '🚧', cost: 20, target: 'tile', name: T('Roadblock', '路障'), desc: T('Place on a tile up to 8 ahead. Whoever reaches it stops there.', '放在前方 8 格内。经过的人会在那里停下。') },
@@ -235,6 +236,14 @@
     chime: { icon: '🎐', cost: 30, target: 'player', name: T('Wind Chime', '风铃'), desc: T("Ring it to send away anyone's spirit, even your own.", '摇响风铃，赶走任何人身上的精灵，包括你自己的。') },
     uturn: { icon: '↩️', cost: 30, target: 'player', name: T('U-Turn', '转向卡'), desc: T('Turn any player around, yourself included. They walk the other way from now on.', '让任何一位玩家（包括自己）掉头，从此往反方向走。') },
     stay: { icon: '⏸️', cost: 30, target: 'none', name: T('Stay Put', '停留卡'), desc: T("Don't move this turn: the tile you're on happens again (build again on your own lot!).", '本回合原地不动，再触发一次脚下的格子（可以在自己的地上再盖一层！）。') },
+    bomb: { icon: '⏰', cost: 50, weight: 0.6, target: 'player', name: T('Time Bomb', '定时炸弹'), desc: T('Stick a bomb on another player. It goes off after 3 of their turns (hospital) unless they pass it on by walking onto someone else.', '把炸弹黏在另一位玩家身上。他的 3 回合后爆炸（住院），除非他走到别人身边把炸弹传出去。') },
+    robot: { icon: '🤖', cost: 30, target: 'none', name: T('Cleaner Robot', '清道机器人'), desc: T('Clears every roadblock and landmine up to 10 steps ahead.', '清除前方 10 步内所有的路障和地雷。') },
+    missile: { icon: '🚀', cost: 80, weight: 0.4, target: 'tile', name: T('Missile', '导弹'), desc: T('Hit any tile: a building there loses 2 levels and anyone standing there goes to hospital.', '轰炸任意一格：那里的建筑降两级，站在那里的人被送进医院。') },
+    freeze: { icon: '❄️', cost: 40, weight: 0.7, target: 'player', name: T('Freeze', '冰冻卡'), desc: T('Another player is frozen and skips their next 2 turns (they still collect tolls).', '冻住另一位玩家，让他跳过接下来 2 回合（照样收过路费）。') },
+    buyout: { icon: '🏷️', cost: 60, weight: 0.6, target: 'none', name: T('Buyout', '购地卡'), desc: T("Buy the rival lot you're standing on, building and all, paying its owner the full value.", '买下你脚下别人的地（连同建筑），按全价付给原主人。') },
+    swapland: { icon: '🔁', cost: 60, weight: 0.5, target: 'tile', name: T('Land Swap', '换地卡'), desc: T('Swap your cheapest lot for a rival lot of your choice, buildings included.', '用你最便宜的一块地换别人的一块地，建筑一起交换。') },
+    disaster: { icon: '🌋', cost: 50, weight: 0.5, target: 'tile', name: T('Earthquake', '地震卡'), desc: T('Pick a district: every building there loses a level (yours too!).', '选一个区域：那里每栋建筑都降一级（你的也不例外！）。') },
+    alliance: { icon: '🤝', cost: 40, target: 'player', name: T('Alliance', '同盟卡'), desc: T('You and another player pay each other no tolls for 5 days.', '你和另一位玩家 5 天内互相不收过路费。') },
     swap: { icon: '🔄', cost: 40, target: 'player', name: T('Spirit Swap', '换灵卡'), desc: T('Swap spirits with another player.', '和另一位玩家交换身上的精灵。') },
   };
 
@@ -265,7 +274,7 @@
     candy: {
       icon: '🍬', color: '#e84393', name: T('Candy Tang', '唐糖'),
       bio: T('Sweet smile, ruthless builder.', '笑容甜美，盖楼毫不手软。'),
-      ai: { reserve: 3000, upgrade: 0.6, itemUse: 0.5, saver: 0.3, trader: 0.4, gambler: 0.3, borrows: true, drives: true, likes: ['demolish', 'stay', 'freepass', 'remote', 'roadblock'] },
+      ai: { reserve: 3000, upgrade: 0.6, itemUse: 0.5, saver: 0.3, trader: 0.4, gambler: 0.3, borrows: true, drives: true, likes: ['missile', 'buyout', 'demolish', 'stay', 'freepass', 'remote', 'robot'] },
       lines: {
         buy: [T('Mine now, sweetie!', '归我啦，亲爱的！'), T('Perfect spot for a tower.', '盖大楼的好地方。')],
         payBig: [T('Ouch, my pocket money!', '哎呀，我的零花钱！')],
@@ -279,7 +288,7 @@
     zhou: {
       icon: '👴', color: '#2e86de', name: T('Grandpa Zhou', '周爷爷'),
       bio: T('Saves every coin and never rushes.', '一分一毫都存着，从不着急。'),
-      ai: { reserve: 6000, upgrade: 1.0, itemUse: 0.3, saver: 0.9, trader: 0.2, gambler: 0.1, borrows: false, drives: false, likes: ['freepass', 'chime', 'stay', 'remote', 'turtle'] },
+      ai: { reserve: 6000, upgrade: 1.0, itemUse: 0.3, saver: 0.9, trader: 0.2, gambler: 0.1, borrows: false, drives: false, likes: ['freepass', 'alliance', 'robot', 'chime', 'stay', 'remote'] },
       lines: {
         buy: [T('A good investment, slow and steady.', '稳稳当当，好投资。')],
         payBig: [T('In my day, roads were free!', '我年轻时走路可不要钱！')],
@@ -293,7 +302,7 @@
     fei: {
       icon: '🛵', color: '#f39c12', name: T('Speedy Fei', '阿飞'),
       bio: T('Buys first, thinks later.', '先买了再说。'),
-      ai: { reserve: 800, upgrade: 0.3, itemUse: 0.6, saver: 0, trader: 0.6, gambler: 0.9, borrows: true, drives: true, likes: ['remote', 'mine', 'uturn', 'roadblock', 'turtle'] },
+      ai: { reserve: 800, upgrade: 0.3, itemUse: 0.6, saver: 0, trader: 0.6, gambler: 0.9, borrows: true, drives: true, likes: ['bomb', 'remote', 'mine', 'uturn', 'freeze', 'roadblock'] },
       lines: {
         buy: [T("Sold! Don't think, just buy!", '成交！想那么多干嘛！'), T('Vroom! Got it!', '呜——拿下！')],
         payBig: [T('Easy come, easy go!', '来得快去得快！')],
@@ -307,7 +316,7 @@
     lily: {
       icon: '🦊', color: '#8e44ad', name: T('Sly Lily', '狐狸莉莉'),
       bio: T('Never without a trick up her sleeve.', '袖子里永远藏着一招。'),
-      ai: { reserve: 4000, upgrade: 0.8, itemUse: 0.85, saver: 0.4, trader: 0.5, gambler: 0.4, borrows: true, drives: true, likes: ['swap', 'steal', 'uturn', 'audit', 'turtle', 'mine', 'share'] },
+      ai: { reserve: 4000, upgrade: 0.8, itemUse: 0.85, saver: 0.4, trader: 0.5, gambler: 0.4, borrows: true, drives: true, likes: ['swapland', 'bomb', 'steal', 'freeze', 'audit', 'swap', 'uturn'] },
       lines: {
         buy: [T('This fits my plan nicely.', '正合我意。')],
         payBig: [T("I'll get that back, you'll see.", '我会讨回来的，等着瞧。')],
@@ -321,7 +330,7 @@
     hu: {
       icon: '🤓', color: '#16a085', name: T('Dr. Hu', '胡博士'),
       bio: T('Calculates the odds of everything.', '凡事都要算一算概率。'),
-      ai: { reserve: 5000, upgrade: 0.9, itemUse: 0.5, saver: 0.5, trader: 0.9, gambler: 0.1, borrows: false, drives: true, likes: ['audit', 'remote', 'uturn', 'chime', 'share', 'freepass'] },
+      ai: { reserve: 5000, upgrade: 0.9, itemUse: 0.5, saver: 0.5, trader: 0.9, gambler: 0.1, borrows: false, drives: true, likes: ['buyout', 'disaster', 'audit', 'remote', 'robot', 'alliance', 'freepass'] },
       lines: {
         buy: [T('Expected value: excellent.', '期望收益：非常好。')],
         payBig: [T('Statistically unlikely… and yet.', '从统计上看不太可能……然而。')],
@@ -335,7 +344,7 @@
     tiger: {
       icon: '🐯', color: '#d35400', name: T('Little Tiger', '小虎'),
       bio: T('Brave, cheerful, and a bit lucky.', '勇敢开朗，还有点运气。'),
-      ai: { reserve: 4000, upgrade: 0.8, itemUse: 0.4, saver: 0.4, trader: 0.4, gambler: 0.5, borrows: true, drives: true, likes: ['remote', 'stay', 'freepass', 'swap', 'turtle', 'roadblock'] },
+      ai: { reserve: 4000, upgrade: 0.8, itemUse: 0.4, saver: 0.4, trader: 0.4, gambler: 0.5, borrows: true, drives: true, likes: ['missile', 'remote', 'stay', 'freepass', 'robot', 'swap', 'turtle'] },
       lines: {
         buy: [T('Roar! This one is mine!', '嗷呜！这块是我的！')],
         payBig: [T('Aww, my savings!', '呜，我的存钱罐！')],
@@ -385,6 +394,11 @@
     HAND_LIMIT: 6,
     HOSPITAL_TURNS: 2,
     TURTLE_TURNS: 3,
+    BOMB_TURNS: 3,
+    FREEZE_TURNS: 2,
+    ALLIANCE_DAYS: 5,
+    ROBOT_RANGE: 10,
+    MISSILE_LEVELS: 2,
     TAX_RATE: 0.1,
     AUDIT_RATE: 0.2,
     UPGRADE_RATE: 0.5,

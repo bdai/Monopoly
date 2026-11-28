@@ -35,7 +35,7 @@
         const L = s.land[i];
         if (L.owner === null) return p.cash - E.price(s, i) >= P.reserve ? E.price(s, i) * 0.5 : 0;
         if (L.owner === idx) return L.level < D.MAX_LEVEL ? E.upgradeCost(s, i) * 0.6 : 0;
-        if (s.players[L.owner].hospital > 0 || p.items.includes('freepass')) return 0;
+        if (s.players[L.owner].hospital > 0 || p.items.includes('freepass') || E.allied(s, idx, L.owner)) return 0;
         return -E.toll(s, i);
       }
       case 'item': return 400;
@@ -54,6 +54,10 @@
   function routeScore(s, idx, r, P) {
     let score = r.stop === 'mine' ? -4000 : tileScore(s, idx, r.end, P);
     if (r.path.includes(0)) score += D.SALARY;
+    // Carrying the time bomb: walking onto another player hands it over.
+    if (s.bomb && s.bomb.holder === idx && r.path.some((i) => E.playersOn(s, i).some((k) => k !== idx && !s.players[k].hospital))) {
+      score += 1000 * (D.BOMB_TURNS + 1 - s.bomb.turns) + 1000;
+    }
     for (let k = r.path.length - 1; k >= 0; k--) {
       const sp = s.spirits.find((x) => x.pos === r.path[k]);
       if (sp) { score += spiritValue(sp.id); break; }
@@ -130,6 +134,45 @@
       const ids = E.alive(s);
       const avg = ids.reduce((sum, i) => sum + s.players[i].cash, 0) / ids.length;
       if (p.cash < avg * 0.6) return use('share');
+    }
+    // Cleaner Robot: a landmine somewhere ahead.
+    if (has('robot') && E.blocksAhead(s, idx).some((i) => s.blocks[i] === 'mine')) return use('robot');
+    // Buyout: I'm standing on a rival's built-up lot and can afford it.
+    if (has('buyout')) {
+      const L = s.land[p.pos];
+      if (L && L.owner !== null && L.owner !== idx && !shielded(s, L.owner)) {
+        const value = E.landValue(s, p.pos);
+        if (p.cash - value >= P.reserve && (L.level >= 2 || districtWouldComplete(s, idx, p.pos))) return use('buyout');
+      }
+    }
+    // Missile: the tallest rival building (or a crowd of rivals).
+    if (has('missile') && keen(10)) {
+      const target = E.itemTargets(s, idx, 'missile')
+        .map((i) => ({ i, v: (s.land[i] && s.land[i].owner !== idx && s.land[i].owner !== null && !shielded(s, s.land[i].owner) ? s.land[i].level : 0) + E.playersOn(s, i).filter((k) => k !== idx && !shielded(s, k)).length * 2 }))
+        .sort((a, b) => b.v - a.v)[0];
+      if (target && target.v >= 4) return use('missile', { tile: target.i });
+    }
+    // Earthquake: the district where rivals have built the most and I have the least.
+    if (has('disaster') && keen(11)) {
+      const score = (i) => E.districtTiles(s, E.tile(s, i).d)
+        .reduce((sum, q) => sum + (s.land[q].owner === idx ? -2 : 1) * s.land[q].level, 0);
+      const target = E.itemTargets(s, idx, 'disaster').sort((a, b) => score(b) - score(a))[0];
+      if (target !== undefined && score(target) >= 4) return use('disaster', { tile: target });
+    }
+    // Land Swap: trade my cheapest lot for a much better rival lot.
+    if (has('swapland') && keen(12)) {
+      const mine = Math.min(...E.ownedBy(s, idx).map((i) => E.landValue(s, i)));
+      const target = E.itemTargets(s, idx, 'swapland').filter((i) => !shielded(s, s.land[i].owner))
+        .sort((a, b) => E.landValue(s, b) - E.landValue(s, a))[0];
+      if (target !== undefined && E.landValue(s, target) - mine >= 2500) return use('swapland', { tile: target });
+    }
+    if (has('bomb') && !shielded(s, rival) && E.itemTargets(s, idx, 'bomb').includes(rival) && keen(13)) return use('bomb', { player: rival });
+    if (has('freeze') && !shielded(s, rival) && E.itemTargets(s, idx, 'freeze').includes(rival) && keen(14)) return use('freeze', { player: rival });
+    // Alliance when short of cash: with whoever owns the priciest tolls.
+    if (has('alliance') && p.cash < P.reserve * 1.5) {
+      const tolls = (k) => E.ownedBy(s, k).reduce((sum, i) => sum + E.toll(s, i), 0);
+      const ally = E.itemTargets(s, idx, 'alliance').sort((a, b) => tolls(b) - tolls(a))[0];
+      if (ally !== undefined && tolls(ally) >= 3000) return use('alliance', { player: ally });
     }
     if (has('audit') && s.players[rival].cash > 8000 && !shielded(s, rival) && keen(1)) return use('audit', { player: rival });
     if (has('turtle') && !shielded(s, rival) && keen(2)) return use('turtle', { player: rival });

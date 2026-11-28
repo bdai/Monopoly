@@ -98,6 +98,7 @@
     if ('nw' in a) return richText(t(D.NEWS.find((c) => c.id === a.nw).text), a.d, a.st);
     if ('st' in a) return `<b>${stockName(a.st)}</b>`;
     if ('v' in a) return `<b>${vehicleName(a.v)}</b>`;
+    if ('ds' in a) return `<b>${esc(t(M().districts[a.ds].name))}</b>`;
     return '';
   }
   const fmtLog = (entry) => tr(`log.${entry.k}`, ...entry.a.map(fmtArg));
@@ -117,7 +118,13 @@
   function loadSaved() {
     try {
       const s = JSON.parse(store.get(SAVE_KEY) || 'null');
-      return s && s.version === 2 && D.MAPS[s.map] && s.phase !== 'gameOver' ? s : null;
+      if (s && s.version === 2) { // stage 4 saves: add the stage 5 fields
+        s.version = 3;
+        s.bomb = null;
+        s.alliances = [];
+        s.players.forEach((p) => { p.frozen = 0; });
+      }
+      return s && s.version === 3 && D.MAPS[s.map] && s.phase !== 'gameOver' ? s : null;
     } catch (e) {
       return null;
     }
@@ -151,7 +158,7 @@
 
   const SOUND_FOR = {
     salary: 'coin', buy: 'buy', toll: 'pay', pay: 'pay', sell: 'sell', getItem: 'card', useItem: 'notify',
-    points: 'coin', shopBuy: 'coin', bank: 'coin', stock: 'coin', ticket: 'card', jackpot: 'win', mine: 'jail', block: 'gavel', card: 'card', bankrupt: 'bankrupt', win: 'win',
+    bomb: 'nope', missile: 'gavel', points: 'coin', shopBuy: 'coin', bank: 'coin', stock: 'coin', ticket: 'card', jackpot: 'win', mine: 'jail', block: 'gavel', card: 'card', bankrupt: 'bankrupt', win: 'win',
   };
 
   /** Sounds and speech bubbles for what just happened. */
@@ -355,7 +362,7 @@
     const fork = M().next[i].length > 1 ? `<span class="fork-mark" title="${esc(tr('forkTitle'))}">🔀</span>` : '';
     if (s.lastLanded === i) classes.push('landed');
     const tokens = s.players
-      .map((p, k) => (p.bankrupt || p.pos !== i ? '' : `<span class="token ${app.anim && app.anim.hop === k ? 'hop' : ''}" style="--pc:${charOf(k).color}" title="${esc(pname(k))}">${charOf(k).icon}${p.spirit ? `<span class="tsp">${D.SPIRITS[p.spirit.id].icon}</span>` : ''}</span>`))
+      .map((p, k) => (p.bankrupt || p.pos !== i ? '' : `<span class="token ${app.anim && app.anim.hop === k ? 'hop' : ''} ${p.frozen ? 'frozen' : ''}" style="--pc:${charOf(k).color}" title="${esc(pname(k))}">${charOf(k).icon}${p.spirit ? `<span class="tsp">${D.SPIRITS[p.spirit.id].icon}</span>` : ''}${s.bomb && s.bomb.holder === k ? '<span class="tbomb">⏰</span>' : ''}</span>`))
       .join('');
     const waiting = s.spirits.find((x) => x.pos === i);
     const spiritOn = waiting ? `<span class="spirit-on ${D.SPIRITS[waiting.id].good ? 'good' : 'bad'}" title="${esc(t(D.SPIRITS[waiting.id].name))}">${D.SPIRITS[waiting.id].icon}</span>` : '';
@@ -486,6 +493,7 @@
         if (p.remote) notes.push(tr('remoteReady', p.remote));
         if (p.stay) notes.push(tr('stayReady'));
         if (p.dir < 0) notes.push(tr('reversedNote'));
+        if (s.bomb && s.bomb.holder === idx) notes.push(tr('bombNote', s.bomb.turns));
         panel = `${notes.map((n) => `<p class="note">${n}</p>`).join('')}
           <button class="primary big" data-act="roll">${tr('roll')} <kbd class="hk">R</kbd></button>
           ${p.garage.length > 1 ? vehicleSeg(idx) : ''}
@@ -560,6 +568,9 @@
       if (p.turtle > 0) status.push(`🐢 ${p.turtle}`);
       if (p.remote) status.push(`🎲 ${p.remote}`);
       if (p.dir < 0) status.push(`<span title="${esc(tr('reversed'))}">↩️</span>`);
+      if (p.frozen) status.push(tr('frozenShort', p.frozen));
+      if (s.bomb && s.bomb.holder === idx) status.push(tr('bombShort', s.bomb.turns));
+      const allies = s.alliances.filter((x) => x.a === idx || x.b === idx);
       const sp = p.spirit ? `<span class="spchip ${D.SPIRITS[p.spirit.id].good ? 'good' : 'bad'}" title="${esc(t(D.SPIRITS[p.spirit.id].desc))}">${spiritName(p.spirit.id)} · ${tr('spiritDays', p.spirit.days)}</span>` : '';
       const b = app.bubbles[idx];
       const bubble = b && b.until > now ? `<div class="bubble">${esc(b.text)}</div>` : '';
@@ -582,6 +593,7 @@
             ${p.loan ? `<span class="status" title="${tr('loan')}">💳 ${money(p.loan)}</span>` : ''}
             ${p.tickets.length ? `<span>🎟️ ${p.tickets.join(',')}</span>` : ''}
             ${status.length ? `<span class="status">${status.join(' ')}</span>` : ''}
+            ${allies.map((x) => `<span class="ally">${tr('allyNote', esc(pname(x.a === idx ? x.b : x.a)), x.days)}</span>`).join('')}
             ${sp}
           </div>`}
         </div>`;

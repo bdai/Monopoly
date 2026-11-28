@@ -27,7 +27,14 @@ Open http://localhost:8765/fortune/ while the repo's dev server runs
 - Item cards (play before rolling): Remote Dice, Roadblock, Landmine,
   Pickpocket, Tax Audit, Share the Wealth, Wrecking Ball, Turtle, Wind Chime,
   Spirit Swap, ↩️ U-Turn (turn any player around for good), ⏸️ Stay Put (don't
-  move; your tile happens again), and the automatic Free Pass. Get them from 🎁 gift boxes, or buy them at the 🛒 shop
+  move; your tile happens again), and the automatic Free Pass.
+- Big cards (rarer in gift boxes): ⏰ Time Bomb (goes off after 3 of the holder's
+  turns unless they pass it on by walking onto another player), 🚀 Missile (a
+  building loses 2 levels, anyone on the tile goes to hospital), 🌋 Earthquake
+  (every building in a district loses a level), ❄️ Freeze (skip 2 turns, still
+  collect tolls), 🏷️ Buyout (buy the rival lot you stand on at full value),
+  🔁 Land Swap (your cheapest lot for a rival's), 🤝 Alliance (no tolls between
+  two players for 5 days) and 🤖 Cleaner Robot (clears blocks 10 steps ahead). Get them from 🎁 gift boxes, or buy them at the 🛒 shop
   with ⭐ points.
 - Chance and News tiles bring surprises for one player or everyone.
 - **Calendar:** every full round is one day (starting 1 January). Each new month
@@ -79,6 +86,6 @@ fortune/tests/sim.js      hundreds of all-bot games with invariant checks → no
 2. ~~Days and spirits~~ — done
 3. ~~Money systems: bank deposits and interest, loans, a stock market, lottery draws~~ — done
 4. ~~Movement: vehicles (1–3 dice), forks in the road, reverse / stay cards, a second map~~ — done
-5. More cards: time bomb, cleaner robot, long-range strike, freeze, forced purchase, swap lots, disaster, alliance
+5. ~~More cards: time bomb, cleaner robot, long-range strike, freeze, forced purchase, swap lots, disaster, alliance~~ — done
 6. Facilities and spaces: big lots with facilities, research lab, jail, mystery house, mini-games
 7. Polish: card and building animations, bot difficulty, save slots, end-game stats
