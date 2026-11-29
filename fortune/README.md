@@ -18,6 +18,15 @@ Open http://localhost:8765/fortune/ while the repo's dev server runs
 - Roll the dice and move. Pass Start to collect $2,000.
 - **Vehicles:** before rolling, choose 🚶 walk (1 die), 🛵 scooter (2 dice) or a
   🚗 car (3 dice, $5,000 at the Car Dealer). A landmine wrecks your car.
+- **Big lots** (two per map) take a road tile plus the grass beside it. Buy one
+  for $6,000 and build one facility for $4,000: a 🏨 Resort (visitors pay $350 ×
+  their roll), a 🏬 Mall ($250 per lot the owner holds) or a ⛽ Gas Station
+  ($2,000, drivers pay double).
+- **Special spaces:** 🔬 Research Lab (pick 1 of 3 cards free), 🚓 Police Station
+  (locked up 2 turns; pay $1,000 bail or wait, and you still collect tolls),
+  🏚️ Mystery House (eight surprises from treasure to trapdoors) and the 🎮 Arcade
+  with two mini-games for a $500 stake: 🎰 slots and 🃏 High-Low (each right guess
+  doubles the pot, up to 4 times).
 - **Forks:** at a 🔀 fork the game stops and you pick a road (bots pick the
   most profitable one).
 - Buy empty lots; land on your own lot again to build one level higher
@@ -62,7 +71,7 @@ Open http://localhost:8765/fortune/ while the repo's dev server runs
   lots go to the bank at half value; if that's not enough you're bankrupt.
   Last player standing wins, or the richest when the day limit runs out.
 - English and Simplified Chinese, sound effects, keyboard shortcuts
-  (R roll, V vehicle, 1–2 pick a road, Y/N, E end turn, 1–6 cards, B bank, M stocks, L language, S sound,
+  (R roll, V vehicle, 1–3 pick a road / game / facility, C cash out, Y/N, E end turn, 1–6 cards, B bank, M stocks, L language, S sound,
   ? help), and a
   layout that fits 1024×768 TVs.
 
@@ -87,5 +96,5 @@ fortune/tests/sim.js      hundreds of all-bot games with invariant checks → no
 3. ~~Money systems: bank deposits and interest, loans, a stock market, lottery draws~~ — done
 4. ~~Movement: vehicles (1–3 dice), forks in the road, reverse / stay cards, a second map~~ — done
 5. ~~More cards: time bomb, cleaner robot, long-range strike, freeze, forced purchase, swap lots, disaster, alliance~~ — done
-6. Facilities and spaces: big lots with facilities, research lab, jail, mystery house, mini-games
+6. ~~Facilities and spaces: big lots with facilities, research lab, jail, mystery house, mini-games~~ — done
 7. Polish: card and building animations, bot difficulty, save slots, end-game stats

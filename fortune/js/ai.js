@@ -31,13 +31,18 @@
     const p = s.players[idx];
     const t = E.tile(s, i);
     switch (t.type) {
-      case 'land': {
+      case 'land':
+      case 'big': {
         const L = s.land[i];
         if (L.owner === null) return p.cash - E.price(s, i) >= P.reserve ? E.price(s, i) * 0.5 : 0;
-        if (L.owner === idx) return L.level < D.MAX_LEVEL ? E.upgradeCost(s, i) * 0.6 : 0;
+        if (L.owner === idx) return L.level < E.maxLevel(s, i) ? E.upgradeCost(s, i) * 0.6 : 0;
         if (s.players[L.owner].hospital > 0 || p.items.includes('freepass') || E.allied(s, idx, L.owner)) return 0;
-        return -E.toll(s, i);
+        return -E.toll(s, i, idx);
       }
+      case 'lab': return p.items.length < D.HAND_LIMIT ? 600 : 0;
+      case 'mystery': return 200;
+      case 'police': return -1500;
+      case 'arcade': return 0;
       case 'item': return 400;
       case 'points': return 250;
       case 'shop': return p.points >= 20 ? 200 : 0;
@@ -254,12 +259,20 @@
     if (p.garage.length < 2 || p.stay || p.turtle > 0 || p.remote || (p.spirit && p.spirit.id === 'snail')) return null;
     const P = personality(s, idx);
     // A small bonus per die keeps bots moving: walking is for careful steps, not every turn.
-    const value = (v) => expectedRoll(s, idx, P, p.dir, D.VEHICLES[v].dice) + 250 * D.VEHICLES[v].dice;
+    // Score each vehicle as if already riding it (some tolls depend on the vehicle), then put it back.
+    const value = (v) => {
+      const keep = p.vehicle;
+      p.vehicle = v;
+      const score = expectedRoll(s, idx, P, p.dir, D.VEHICLES[v].dice) + 250 * D.VEHICLES[v].dice;
+      p.vehicle = keep;
+      return score;
+    };
     const best = p.garage.reduce((a, b) => (value(b) > value(a) + 1 ? b : a), p.vehicle);
     return best !== p.vehicle ? { type: 'setVehicle', player: idx, vehicle: best } : null;
   }
 
   function districtWouldComplete(s, idx, i) {
+    if (E.tile(s, i).type !== 'land') return false;
     const lots = E.districtTiles(s, E.tile(s, i).d);
     return lots.every((q) => q === i || s.land[q].owner === idx);
   }
@@ -278,6 +291,30 @@
         const best = options.reduce((a, b) => (rollScore(s, idx, left, P, dir, b) > rollScore(s, idx, left, P, dir, a) ? b : a));
         return { type: 'chooseRoad', player: idx, tile: best };
       }
+      case 'jail':
+        return { type: p.cash - D.BAIL >= P.reserve * 0.8 ? 'bail' : 'wait', player: idx };
+      case 'lab': {
+        const offer = s.pending.offer;
+        const pickIt = P.likes.find((it) => offer.includes(it)) || offer[0];
+        return p.items.length < D.HAND_LIMIT ? { type: 'labPick', player: idx, item: pickIt } : { type: 'labDone', player: idx };
+      }
+      case 'arcade': {
+        const g = s.pending;
+        if (!g.game) {
+          if (p.cash - D.STAKE > P.reserve && whim(s, idx, 40) < P.gambler) {
+            return { type: 'arcadePlay', player: idx, game: whim(s, idx, 41) < 0.5 ? 'slots' : 'hilo' };
+          }
+          return { type: 'arcadeDone', player: idx };
+        }
+        if (g.game === 'hilo' && !g.over) {
+          const up = (13 - g.card) / 13;
+          const down = (g.card - 1) / 13;
+          // Bold players push their luck longer.
+          if (g.round > 0 && (Math.max(up, down) < 0.62 || g.pot >= 2000 * (1 + P.gambler * 2))) return { type: 'hiloCash', player: idx };
+          return { type: 'hiloGuess', player: idx, higher: up >= down };
+        }
+        return { type: 'arcadeDone', player: idx };
+      }
       case 'lottery': {
         const k = p.tickets.length;
         if (p.cash - D.TICKET_PRICE > P.reserve && whim(s, idx, 20 + k) < P.gambler) {
@@ -289,6 +326,13 @@
       }
       case 'decide': {
         const { type, tile: i } = s.pending;
+        if (type === 'facility') {
+          if (p.cash - E.upgradeCostFor(s, idx, i) < P.reserve * P.upgrade) return { type: 'decide', player: idx, yes: false };
+          const lots = E.ownedBy(s, idx).length;
+          const est = { resort: D.RESORT_RATE * 7.5, mall: D.MALL_RATE * (lots + 2), gas: D.GAS_TOLL * 1.2 };
+          const kind = Object.keys(est).reduce((a, b) => (est[b] > est[a] ? b : a));
+          return { type: 'buildFacility', player: idx, kind };
+        }
         if (type === 'car') return { type: 'decide', player: idx, yes: P.drives && p.cash - D.VEHICLES.car.price >= P.reserve };
         if (type === 'buy') {
           const left = p.cash - E.price(s, i);

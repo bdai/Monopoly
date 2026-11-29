@@ -307,3 +307,29 @@ td.danger { color: var(--danger); }
 .token.frozen { filter: saturate(0.3) brightness(1.1); box-shadow: 0 0 0 3px #74c0fc, 0 2px 4px rgba(0, 0, 0, 0.45); }
 .ally { color: #2b8a3e; font-weight: 800; }
 @media (prefers-reduced-motion: reduce) { .tbomb { animation: none; } }
+
+/* stage 6: big lots, lab, police, mystery, arcade */
+.t-big { background: #fff3d6 !important; }
+.t-lab { background: #e6fcf5 !important; }
+.t-police { background: #e7f0ff !important; }
+.t-mystery { background: #f1e8ff !important; }
+.t-arcade { background: #fff0f6 !important; }
+.big-area {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; cursor: pointer;
+  border: 2px dashed rgba(0, 0, 0, 0.25); border-radius: 12px; background: rgba(255, 255, 255, 0.45); min-width: 0; overflow: hidden;
+}
+.big-area.owned { border: 3px solid var(--oc); background: color-mix(in srgb, var(--oc) 22%, #fff); }
+.big-icon-sm { font-size: calc(var(--tile) * 0.42); line-height: 1; font-family: var(--emoji); }
+.big-label { font-size: calc(var(--tile) * 0.15); font-weight: 800; text-align: center; line-height: 1.05; padding: 0 2px; }
+.games { display: flex; flex-direction: column; gap: 0.4em; width: 100%; }
+.game-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 0.15em; text-align: left; padding: 0.45em 0.7em; background: #fffaf0; border: 2px solid #ffd59e; }
+.game-btn span { font-weight: 500; font-size: 0.85em; color: var(--muted); }
+.reels { display: flex; gap: 0.4em; }
+.reel { width: 1.9em; height: 1.9em; display: grid; place-items: center; font-size: 1.6em; background: #fff; border: 2px solid #ffd59e; border-radius: 0.3em; font-family: var(--emoji); animation: pop 0.35s ease-out both; }
+.reel:nth-child(2) { animation-delay: 0.15s; }
+.reel:nth-child(3) { animation-delay: 0.3s; }
+.pcards { display: flex; gap: 0.35em; }
+.pcard { width: 1.8em; height: 2.5em; display: grid; place-items: center; font-weight: 900; font-size: 1.3em; background: #fff; border: 2px solid #ced4da; border-radius: 0.3em; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.15); }
+.pcard:last-child { border-color: var(--accent); animation: pop 0.3s ease-out; }
+.game-card.mystery { border-color: #7048e8; }
+.game-card.mystery .game-card-head { background: #7048e8; }

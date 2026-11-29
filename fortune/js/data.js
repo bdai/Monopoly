@@ -10,6 +10,8 @@
 
   const L = (d, en, zh, icon) => ({ type: 'land', d, name: T(en, zh), icon });
   const S = (type, en, zh, icon) => ({ type, name: T(en, zh), icon });
+  // A big lot: one road tile plus a grass cell (`area`) where its facility stands.
+  const B = (en, zh, area) => ({ type: 'big', name: T(en, zh), icon: '🏗️', area });
 
   /*
    * Maps. Each tile has a grid cell `at: [col, row]`. The road is a loop
@@ -50,7 +52,7 @@
       L('B', 'Tea House', '茶馆', '🍵'),
       L('B', 'Lantern Lane', '灯笼巷', '🏮'),
       L('B', 'Clock Tower', '钟楼', '🕰️'),
-      S('chance', 'Chance', '机会', '❓'),
+      S('arcade', 'Arcade', '游乐场', '🎮'),
       L('C', 'Noodle Alley', '面馆巷', '🍜'),
       L('C', 'Night Market', '夜市', '🍢'),
       S('shop', 'Item Shop', '道具店', '🛒'),
@@ -63,15 +65,15 @@
       L('E', 'Science Hall', '科学馆', '🔬'),
       S('tax', 'Tax Office', '税务局', '🧾'),
       L('E', 'Stadium', '体育场', '🏟️'),
-      S('item', 'Gift Box', '礼物盒', '🎁'),
+      B('Harbor Plaza', '港湾广场', [9, 6]),
       L('F', 'Robot Lab', '机器人馆', '🤖'),
       S('hospital', 'Hospital', '医院', '🏥'),
       L('F', 'Data Center', '数据中心', '💾'),
       L('F', 'Rocket Works', '火箭厂', '🚀'),
-      S('chance', 'Chance', '机会', '❓'),
+      S('police', 'Police Station', '警察局', '🚓'),
       L('G', 'Ferry Pier', '渡口', '⛴️'),
       L('G', 'River Walk', '江滨路', '🚶'),
-      S('points', 'Lucky Star', '幸运星', '⭐'),
+      S('mystery', 'Mystery House', '神秘屋', '🏚️'),
       L('G', 'Bridge Plaza', '大桥广场', '🌉'),
       S('shop', 'Item Shop', '道具店', '🛒'),
       L('H', 'Stock Exchange', '交易所', '📈'),
@@ -81,20 +83,20 @@
       S('lottery', 'Lottery Kiosk', '彩票亭', '🎟️'),
       L('I', 'Sky Garden', '空中花园', '🌿'),
       L('I', 'Grand Hotel', '大酒店', '🏨'),
-      S('item', 'Gift Box', '礼物盒', '🎁'),
+      S('lab', 'Research Lab', '研究所', '🔬'),
       L('I', 'Opera House', '歌剧院', '🎭'),
       S('chance', 'Chance', '机会', '❓'),
       L('J', 'Peacock Villa', '孔雀别墅', '🦚'),
       L('J', 'Crown Palace', '皇冠宫', '👑'),
-      S('points', 'Lucky Star', '幸运星', '⭐'),
+      B('Hilltop Plaza', '山顶广场', [1, 1]),
       S('points', 'Palm Path', '椰林小道', '🌴'),
       S('chance', 'Palm Path', '椰林小道', '🌴'),
     ].map((t, i) => ({ ...t, at: CLASSIC_PATH[i] })),
     loop: 44, // tiles 0..43 form the main loop
     links: { 12: [13, 44], 44: [18], 34: [35, 45], 45: [40] },
     deco: [
-      [9, 3, '⛲'], [1, 5, '🎡'], [1, 1, '🌳'], [2, 1, '🌲'], [1, 2, '🦆'], [2, 2, '🌷'],
-      [1, 3, '🌳'], [2, 3, '🏞️'], [8, 5, '🌲'], [9, 5, '🌳'], [8, 6, '🎠'], [9, 6, '🌷'],
+      [9, 3, '⛲'], [1, 5, '🎡'], [2, 1, '🌲'], [1, 2, '🦆'], [2, 2, '🌷'],
+      [1, 3, '🌳'], [2, 3, '🏞️'], [8, 5, '🌲'], [9, 5, '🌳'], [8, 6, '🎠'],
       [8, 7, '🌳'], [9, 7, '🐿️'], [8, 1, '🌲'], [9, 1, '🌳'],
     ],
   };
@@ -128,7 +130,7 @@
       S('start', 'Start', '起点', '🚩'), // 0
       L('K', 'Fishing Dock', '钓鱼码头', '🎣'),
       L('K', 'Crab Shack', '螃蟹小馆', '🦀'),
-      S('chance', 'Chance', '机会', '❓'),
+      S('arcade', 'Arcade', '游乐场', '🎮'),
       L('L', 'Bathhouse', '澡堂', '♨️'),
       L('L', 'Spa Garden', '水疗花园', '🧖'),
       L('L', 'Egg Spring', '温泉蛋', '🥚'),
@@ -143,7 +145,7 @@
       L('N', 'Peach Hill', '桃山', '🍑'),
       L('N', 'Vineyard', '葡萄园', '🍇'),
       S('tax', 'Tax Office', '税务局', '🧾'),
-      S('item', 'Gift Box', '礼物盒', '🎁'),
+      S('police', 'Police Station', '警察局', '🚓'),
       L('O', 'Ski Slope', '滑雪道', '⛷️'),
       S('chance', 'Chance', '机会', '❓'), // 20
       L('O', 'Board Park', '单板公园', '🏂'),
@@ -160,23 +162,23 @@
       S('points', 'Lucky Star', '幸运星', '⭐'),
       L('Q', 'Music Hall', '音乐厅', '🎻'),
       S('news', 'News Stand', '报摊', '📰'),
-      S('item', 'Gift Box', '礼物盒', '🎁'),
+      B('Pine Plaza', '松林广场', [1, 1]),
       L('R', 'Cable Station', '缆车站', '🚡'),
       L('R', 'Lookout', '观景台', '🔭'),
       L('R', 'Eagle Rock', '鹰岩', '🦅'),
       S('chance', 'Chance', '机会', '❓'),
       L('S', 'Maple Lodge', '枫叶山庄', '🍁'), // 40
       L('S', 'Sunrise Point', '日出台', '🌄'),
-      S('item', 'Gift Box', '礼物盒', '🎁'),
+      B('Maple Plaza', '枫叶广场', [9, 7]),
       L('T', 'Summit Peak', '山顶峰', '🏔️'),
       L('T', 'Cloud Temple', '云中寺', '🛕'),
-      S('news', 'News Stand', '报摊', '📰'),
+      S('mystery', 'Mystery House', '神秘屋', '🏚️'),
       L('T', 'Sky Castle', '天空城堡', '🏰'),
       S('item', 'Gift Box', '礼物盒', '🎁'),
       L('T', 'Star Observatory', '观星台', '🔭'),
       S('chance', 'Chance', '机会', '❓'),
       L('S', 'Deer Meadow', '鹿苑', '🦌'), // 50
-      S('points', 'Lucky Star', '幸运星', '⭐'),
+      S('lab', 'Research Lab', '研究所', '🔬'),
     ].map((t, i) => ({ ...t, at: ring[i] })),
     loop: 36,
     links: {
@@ -184,8 +186,8 @@
       26: [27, 43], 49: [2], 32: [33, 51], 51: [46], // west avenue (skips Start) and crossroads
     },
     deco: [
-      [9, 1, '🌲'], [9, 2, '🍁'], [9, 3, '🌲'], [9, 5, '🦌'], [9, 6, '🌳'], [9, 7, '🍁'],
-      [1, 1, '🏔️'], [1, 2, '🌲'], [1, 3, '🍁'], [1, 5, '🏞️'], [1, 6, '🌳'], [1, 7, '🦆'],
+      [9, 1, '🌲'], [9, 2, '🍁'], [9, 3, '🌲'], [9, 5, '🦌'], [9, 6, '🌳'],
+      [1, 2, '🌲'], [1, 3, '🍁'], [1, 5, '🏞️'], [1, 6, '🌳'], [1, 7, '🦆'],
     ],
   };
 
@@ -201,9 +203,29 @@
     m.tiles.forEach((t, i) => { if (t.type === 'land') (m.districtTiles[t.d] = m.districtTiles[t.d] || []).push(i); });
     m.banks = m.tiles.map((t, i) => i).filter((i) => m.tiles[i].type === 'start' || m.tiles[i].type === 'bank');
     m.hospital = m.tiles.findIndex((t) => t.type === 'hospital');
+    m.police = m.tiles.findIndex((t) => t.type === 'police');
     return m;
   }
   const MAPS = { classic: finishMap('classic', CLASSIC), valley: finishMap('valley', VALLEY) };
+
+  // Facilities for big lots. Tolls depend on the visitor (see engine bigToll).
+  const FACILITIES = {
+    resort: { icon: '🏨', name: T('Resort', '度假村'), desc: T('Visitors pay {0} × their roll: the faster they travel, the more they pay.', '来客支付 {0} × 掷出的点数：走得越快付得越多。') },
+    mall: { icon: '🏬', name: T('Mall', '购物中心'), desc: T('Visitors pay {0} for every lot the owner holds.', '主人每拥有一块地，来客就要多付 {0}。') },
+    gas: { icon: '⛽', name: T('Gas Station', '加油站'), desc: T('Visitors pay {0}, or double if they are driving a car.', '来客支付 {0}，开车的人付双倍。') },
+  };
+
+  // Mystery House surprises.
+  const MYSTERY = [
+    { id: 'teleport', text: T('A trapdoor! You pop out somewhere else on the map.', '机关暗门！你从地图的另一个地方冒了出来。') },
+    { id: 'treasure', text: T('You find a treasure chest in the attic: 10% of your worth (up to {m:5000}).', '你在阁楼找到一箱宝藏：总资产的 10%（最多 {m:5000}）。') },
+    { id: 'twoCards', text: T('A dusty box holds two item cards.', '一个落满灰的盒子里有两张道具卡。') },
+    { id: 'freeLevel', text: T('A friendly ghost builds a free level on one of your lots.', '友善的幽灵帮你在一块地上免费加盖一层。') },
+    { id: 'spirit', text: T('A spirit was hiding in the closet, and it follows you out.', '衣柜里躲着一只精灵，它跟着你出来了。') },
+    { id: 'police', text: T('You set off the burglar alarm! The police take you away.', '你触发了防盗警报！被警察带走了。') },
+    { id: 'bomb', text: T('Tick, tick… someone left a time bomb in your pocket.', '滴答，滴答……有人在你口袋里放了一颗定时炸弹。') },
+    { id: 'robbed', text: T('A pickpocket in the dark! You lose 15% of your cash to the poorest player.', '黑暗中有扒手！你 15% 的现金落到了最穷的玩家手里。') },
+  ];
 
   // Vehicles: how many dice you roll. Everyone starts with a scooter; cars are sold at the Car Dealer.
   const VEHICLES = {
@@ -394,6 +416,22 @@
     HAND_LIMIT: 6,
     HOSPITAL_TURNS: 2,
     TURTLE_TURNS: 3,
+    BIG_PRICE: 6000,
+    FACILITY_COST: 4000,
+    BIG_EMPTY_TOLL: 500,
+    RESORT_RATE: 350,
+    MALL_RATE: 250,
+    GAS_TOLL: 2000,
+    JAIL_TURNS: 2,
+    BAIL: 1000,
+    LAB_OFFER: 3,
+    STAKE: 500,
+    SLOT_SYMBOLS: ['🍒', '🍋', '🔔', '⭐', '💎', '7️⃣'],
+    SLOT_TRIPLE: 10, // × stake for three of a kind
+    SLOT_PAIR: 2, // × stake for a pair
+    HILO_ROUNDS: 4,
+    FACILITIES,
+    MYSTERY,
     BOMB_TURNS: 3,
     FREEZE_TURNS: 2,
     ALLIANCE_DAYS: 5,

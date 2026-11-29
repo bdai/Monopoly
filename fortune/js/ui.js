@@ -98,6 +98,8 @@
     if ('nw' in a) return richText(t(D.NEWS.find((c) => c.id === a.nw).text), a.d, a.st);
     if ('st' in a) return `<b>${stockName(a.st)}</b>`;
     if ('v' in a) return `<b>${vehicleName(a.v)}</b>`;
+    if ('my' in a) return richText(t(D.MYSTERY.find((c) => c.id === a.my).text));
+    if ('fa' in a) return `<b>${D.FACILITIES[a.fa].icon} ${esc(t(D.FACILITIES[a.fa].name))}</b>`;
     if ('ds' in a) return `<b>${esc(t(M().districts[a.ds].name))}</b>`;
     return '';
   }
@@ -124,7 +126,15 @@
         s.alliances = [];
         s.players.forEach((p) => { p.frozen = 0; });
       }
-      return s && s.version === 3 && D.MAPS[s.map] && s.phase !== 'gameOver' ? s : null;
+      if (s && s.version === 3) { // stage 5 saves: add jail and the new big lots
+        s.version = 4;
+        s.players.forEach((p) => { p.jail = 0; });
+        (D.MAPS[s.map] ? D.MAPS[s.map].tiles : []).forEach((tl, i) => {
+          if (tl.type === 'big' && !s.land[i]) s.land[i] = { owner: null, level: 0, facility: null };
+          if (tl.type !== 'land' && tl.type !== 'big') delete s.land[i];
+        });
+      }
+      return s && s.version === 4 && D.MAPS[s.map] && s.phase !== 'gameOver' ? s : null;
     } catch (e) {
       return null;
     }
@@ -158,7 +168,7 @@
 
   const SOUND_FOR = {
     salary: 'coin', buy: 'buy', toll: 'pay', pay: 'pay', sell: 'sell', getItem: 'card', useItem: 'notify',
-    bomb: 'nope', missile: 'gavel', points: 'coin', shopBuy: 'coin', bank: 'coin', stock: 'coin', ticket: 'card', jackpot: 'win', mine: 'jail', block: 'gavel', card: 'card', bankrupt: 'bankrupt', win: 'win',
+    bomb: 'nope', missile: 'gavel', jail: 'jail', points: 'coin', shopBuy: 'coin', bank: 'coin', stock: 'coin', ticket: 'card', jackpot: 'win', mine: 'jail', block: 'gavel', card: 'card', bankrupt: 'bankrupt', win: 'win',
   };
 
   /** Sounds and speech bubbles for what just happened. */
@@ -346,7 +356,15 @@
     let style = `grid-column:${c + 1};grid-row:${r + 1};`;
     let band = '';
     let sub = '';
-    if (tl.type === 'land') {
+    if (tl.type === 'big') {
+      if (L.owner !== null) {
+        classes.push('owned');
+        style += `--oc:${charOf(L.owner).color};`;
+        sub = `<span class="sub toll">${money(E.toll(s, i))}</span>`;
+      } else {
+        sub = `<span class="sub">${money(E.price(s, i))}</span>`;
+      }
+    } else if (tl.type === 'land') {
       style += `--dc:${M().districts[tl.d].color};`;
       band = `<div class="band"><span class="icon">${tl.icon}</span>${L.level ? `<span class="lvl">${D.LEVELS[L.level].icon}</span>` : ''}</div>`;
       if (L.owner !== null) {
@@ -372,7 +390,7 @@
       <div class="${classes.join(' ')}" style="${style}" data-act="tile" data-i="${i}" title="${esc(tileName(i))}">
         ${band}
         <div class="tbody">
-          ${tl.type === 'land' ? '' : `<span class="icon">${tl.icon}</span>`}
+          ${tl.type === 'land' ? '' : `<span class="icon">${tl.type === 'big' && L.level ? D.FACILITIES[L.facility].icon : tl.icon}</span>`}
           <span class="name">${esc(tileName(i))}</span>
           ${sub}
         </div>
@@ -380,6 +398,57 @@
         ${tokens ? `<div class="tokens">${tokens}</div>` : ''}
       </div>`;
   }
+
+  /** The grass cell beside a big lot, where its facility stands. */
+  function bigAreaHTML(i) {
+    const s = app.s;
+    const tl = M().tiles[i];
+    const L = s.land[i];
+    const [c, r] = tl.area;
+    const icon = L.level ? D.FACILITIES[L.facility].icon : L.owner !== null ? '🏗️' : '🪧';
+    const label = L.level ? t(D.FACILITIES[L.facility].name) : L.owner !== null ? tr('noFacility') : tr('forSale');
+    return `<div class="big-area ${L.owner !== null ? 'owned' : ''}" style="grid-column:${c + 1};grid-row:${r + 1};${L.owner !== null ? `--oc:${charOf(L.owner).color}` : ''}" data-act="tile" data-i="${i}" title="${esc(tileName(i))}">
+      <span class="big-icon-sm">${icon}</span><span class="big-label">${esc(label)}</span></div>`;
+  }
+
+  const CARD_FACE = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
+  const cardHTML = (v) => `<span class="pcard">${CARD_FACE[v] || v}</span>`;
+
+  function arcadeHTML() {
+    const s = app.s;
+    const g = s.pending;
+    const p = s.players[s.current];
+    const leave = `<button class="ghost" data-act="arcade-done">${tr('leave')} <kbd class="hk">E</kbd></button>`;
+    if (!g.game) {
+      return `<p class="label">${tr('arcadeTitle', money(D.STAKE))}</p>
+        <div class="games">
+          <button class="game-btn" data-act="arcade-play" data-game="slots" data-num="1" ${p.cash < D.STAKE ? 'disabled' : ''}><b>${tr('slotsName')} <kbd class="hk">1</kbd></b><span>${tr('slotsDesc')}</span></button>
+          <button class="game-btn" data-act="arcade-play" data-game="hilo" data-num="2" ${p.cash < D.STAKE ? 'disabled' : ''}><b>${tr('hiloName')} <kbd class="hk">2</kbd></b><span>${tr('hiloDesc')}</span></button>
+        </div>${leave}`;
+    }
+    if (g.game === 'slots') {
+      return `<p class="label">${tr('slotsName')}</p>
+        <div class="reels">${g.reels.map((r) => `<span class="reel">${r}</span>`).join('')}</div>
+        <p class="question">${g.win ? tr('slotWinText', `<b class="money">${money(g.win)}</b>`) : tr('slotLoseText')}</p>${leave}`;
+    }
+    const tie = g.cards.length > 1 && g.cards[g.cards.length - 1] === g.cards[g.cards.length - 2];
+    const status = g.over ? `<p class="question">${g.result === 'won' ? tr('hiloWon', `<b class="money">${money(g.pot)}</b>`) : tr('hiloLost')}</p>`
+      : `<p>${tr('hiloPot', `<b class="money">${money(g.pot)}</b>`, g.round, D.HILO_ROUNDS)}</p>${tie ? `<p class="hint">${tr('hiloTie')}</p>` : ''}`;
+    const buttons = g.over ? leave : `<div class="row">
+        <button class="primary" data-act="hilo" data-higher="1" data-num="1">${tr('higher')} <kbd class="hk">1</kbd></button>
+        <button class="primary" data-act="hilo" data-higher="0" data-num="2">${tr('lower')} <kbd class="hk">2</kbd></button>
+        <button data-act="hilo-cash">${tr('cashOut')} <kbd class="hk">C</kbd></button></div>`;
+    return `<p class="label">${tr('hiloName')}</p>
+      <div class="pcards">${g.cards.slice(-5).map(cardHTML).join('')}</div>${status}${buttons}`;
+  }
+
+  /** Rough toll for each facility on a big lot (for choosing one). */
+  function facilityEstimate(kind, owner) {
+    if (kind === 'resort') return D.RESORT_RATE * 7;
+    if (kind === 'mall') return D.MALL_RATE * (E.ownedBy(app.s, owner).length);
+    return D.GAS_TOLL;
+  }
+  const facilityRate = (kind) => money(kind === 'resort' ? D.RESORT_RATE : kind === 'mall' ? D.MALL_RATE : D.GAS_TOLL);
 
   function diceHTML(d) {
     if (!d || !d.length) return `<div class="dice idle">${'<div class="die"></div>'.repeat(E.diceCount(app.s, app.s.current))}</div>`;
@@ -441,9 +510,11 @@
   function lastCardHTML() {
     const lc = app.s.lastCard;
     if (!lc || lc.turn !== app.s.turnCount) return '';
-    const card = lc.kind === 'chance' ? D.CHANCE.find((c) => c.id === lc.id) : D.NEWS.find((c) => c.id === lc.id);
+    const deck = { chance: D.CHANCE, news: D.NEWS, mystery: D.MYSTERY }[lc.kind];
+    const card = deck.find((c) => c.id === lc.id);
+    const head = { chance: `❓ ${tr('chanceCard')}`, news: `📰 ${tr('newsCard')}`, mystery: `🏚️ ${tr('mysteryCard')}` }[lc.kind];
     return `<div class="game-card ${lc.kind}">
-      <div class="game-card-head">${lc.kind === 'chance' ? `❓ ${tr('chanceCard')}` : `📰 ${tr('newsCard')}`}</div>
+      <div class="game-card-head">${head}</div>
       <div class="game-card-body">${richText(t(card.text), lc.d, lc.st)}</div>
     </div>`;
   }
@@ -469,7 +540,9 @@
     const p = s.players[idx];
     const human = !p.isBot;
     parts.push(`<div class="turn-line">${ptag(idx)}<span class="date">📅 ${dateText(s.round)}</span><span class="muted">${s.maxRounds ? tr('roundOf', s.round, s.maxRounds) : tr('round', s.round)}</span></div>`);
-    parts.push(diceHTML(s.dice));
+    // The dice aren't needed on screens that are about choosing (facility, lab, arcade, jail).
+    const choosing = ['lab', 'arcade', 'jail'].includes(s.phase) || (s.phase === 'decide' && s.pending.type === 'facility');
+    if (!choosing || app.anim) parts.push(diceHTML(s.dice));
 
     if (app.anim) {
       parts.push(`<p class="thinking">${app.anim.phase === 'dice' ? tr('rolling') : tr('moving', ptag(app.anim.mover))}</p>`);
@@ -503,6 +576,15 @@
       }
       case 'decide': {
         const { type, tile: i } = s.pending;
+        if (type === 'facility') {
+          const cost = E.upgradeCostFor(s, idx, i);
+          panel = `<p class="question">${tr('facilityQ', `<b>${esc(tileName(i))}</b>`, `<b class="money">${cost ? money(cost) : tr('freeCost')}</b>`)}</p>
+            <div class="games">${Object.entries(D.FACILITIES).map(([kind, f], k) => `
+              <button class="game-btn" data-act="facility" data-kind="${kind}" data-num="${k + 1}"><b>${f.icon} ${esc(t(f.name))} <kbd class="hk">${k + 1}</kbd></b>
+              <span>${tr(`facShort.${kind}`, facilityRate(kind))} · ${tr('tollAbout', money(facilityEstimate(kind, idx)))}</span></button>`).join('')}</div>
+            <button data-act="no">${tr('skip')} <kbd class="hk">N</kbd></button>`;
+          break;
+        }
         if (type === 'car') {
           panel = `<p class="question">${tr('carQ', `<b>${vehicleName('car')}</b>`, `<b class="money">${money(D.VEHICLES.car.price)}</b>`)}</p>`;
         } else if (type === 'buy') {
@@ -530,6 +612,22 @@
           <button class="primary" data-act="shop-done">${tr('shopDone')} <kbd class="hk">E</kbd></button>`;
         break;
       }
+      case 'jail':
+        panel = `<p class="question">${tr('jailTitle', p.jail)}</p><p class="hint">${tr('jailHint')}</p>
+          <div class="row">
+            <button class="primary" data-act="bail" ${p.cash < D.BAIL ? 'disabled' : ''}>${tr('bailBtn', money(D.BAIL))} <kbd class="hk">Y</kbd></button>
+            <button data-act="wait">${tr('waitBtn')} <kbd class="hk">N</kbd></button>
+          </div>`;
+        break;
+      case 'lab':
+        panel = `<p class="label">${tr('labTitle')}</p>
+          <div class="games">${s.pending.offer.map((id, k) => `<button class="game-btn" data-act="lab-pick" data-item="${id}" data-num="${k + 1}">
+            <b>${D.ITEMS[id].icon} ${esc(itemName(id))} <kbd class="hk">${k + 1}</kbd></b><span>${esc(t(D.ITEMS[id].desc))}</span></button>`).join('')}</div>
+          <button class="ghost" data-act="lab-done">${tr('skip')} <kbd class="hk">E</kbd></button>`;
+        break;
+      case 'arcade':
+        panel = arcadeHTML();
+        break;
       case 'fork': {
         const { left, options } = s.pending;
         panel = `<p class="question">${tr('forkQ', left)}</p>
@@ -569,6 +667,7 @@
       if (p.remote) status.push(`🎲 ${p.remote}`);
       if (p.dir < 0) status.push(`<span title="${esc(tr('reversed'))}">↩️</span>`);
       if (p.frozen) status.push(tr('frozenShort', p.frozen));
+      if (p.jail) status.push(tr('jailShort', p.jail));
       if (s.bomb && s.bomb.holder === idx) status.push(tr('bombShort', s.bomb.turns));
       const allies = s.alliances.filter((x) => x.a === idx || x.b === idx);
       const sp = p.spirit ? `<span class="spchip ${D.SPIRITS[p.spirit.id].good ? 'good' : 'bad'}" title="${esc(t(D.SPIRITS[p.spirit.id].desc))}">${spiritName(p.spirit.id)} · ${tr('spiritDays', p.spirit.days)}</span>` : '';
@@ -609,6 +708,7 @@
     const s = app.s;
     const m = M();
     const tiles = m.tiles.map((_, i) => tileHTML(i)).join('');
+    const areas = m.tiles.map((tl, i) => (tl.type === 'big' ? bigAreaHTML(i) : '')).join('');
     const deco = m.deco.map(([c, r, icon]) => `<div class="deco" style="grid-column:${c + 1};grid-row:${r + 1}">${icon}</div>`).join('');
     const logItems = s.log.slice(-100).reverse().map((l) => `<li>${fmtLog(l)}</li>`).join('');
     const otherLang = Object.keys(I.LANGS).find((c) => c !== I.lang);
@@ -616,7 +716,7 @@
       <div class="game ${(app.target && app.target.kind === 'tile') || forkChoice() ? 'targeting' : ''}" style="--cols:${m.cols};--rows:${m.rows}">
         <main class="board-wrap">
           <div class="board ${app.anim ? 'animating' : ''}">
-            ${deco}${tiles}
+            ${deco}${areas}${tiles}
             <section class="center" style="grid-column:${m.center[0]}/${m.center[1]};grid-row:${m.center[2]}/${m.center[3]}">${centerHTML()}</section>
           </div>
         </main>
@@ -667,8 +767,24 @@
     const spiritNote = waiting ? `<p class="note">${tr('spiritHere', spiritName(waiting.id), D.SPIRIT_DAYS)}<br><span class="hint">${esc(t(D.SPIRITS[waiting.id].desc))}</span></p>` : '';
     const forkNote = M().next[i].length > 1 ? `<p class="note">🔀 ${tr('forkTitle')}: ${M().next[i].map((o) => esc(tileName(o))).join(' / ')}</p>` : '';
     const block = spiritNote + forkNote + (s.blocks[i] ? `<p class="note">${tr('blockHere', `${D.ITEMS[s.blocks[i]].icon} ${esc(itemName(s.blocks[i]))}`)}</p>` : '');
+    if (tl.type === 'big') {
+      const L = s.land[i];
+      const fac = L.level ? D.FACILITIES[L.facility] : null;
+      return `<div class="tile-head"><span class="big-icon">${fac ? fac.icon : '🏗️'}</span><h3>${esc(tileName(i))}</h3></div>
+        <div class="modal-body">
+          <table class="facts">
+            <tr><td>${tr('price')}</td><td>${money(E.price(s, i))}</td></tr>
+            <tr><td>${tr('facilityCost')}</td><td>${money(D.FACILITY_COST)}</td></tr>
+            <tr><td>${tr('owner')}</td><td>${L.owner === null ? tr('nobody') : ptag(L.owner)}</td></tr>
+            <tr><td>${tr('facilityLabel')}</td><td>${fac ? `${fac.icon} ${esc(t(fac.name))}` : tr('noFacility')}</td></tr>
+            ${L.owner !== null ? `<tr><td>${tr('currentToll')}</td><td><b>${money(E.toll(s, i))}</b></td></tr>` : ''}
+          </table>
+          <ul class="rules">${Object.entries(D.FACILITIES).map(([kind, f]) => `<li>${f.icon} <b>${esc(t(f.name))}</b>: ${esc(t(f.desc).replace('{0}', facilityRate(kind)))}</li>`).join('')}</ul>
+          <p class="hint">${tr('bigNote', money(D.BIG_EMPTY_TOLL))}</p>${block}
+        </div>${foot}`;
+    }
     if (tl.type !== 'land') {
-      const arg = { start: money(D.SALARY), points: D.POINTS_TILE, garage: money(D.VEHICLES.car.price) }[tl.type];
+      const arg = { start: money(D.SALARY), points: D.POINTS_TILE, garage: money(D.VEHICLES.car.price), police: D.JAIL_TURNS }[tl.type];
       const help = tr(`tileHelp.${tl.type}`, arg === undefined ? D.HOSPITAL_TURNS : arg);
       return `<div class="tile-head"><span class="big-icon">${tl.icon}</span><h3>${esc(tileName(i))}</h3></div>
         <div class="modal-body"><p>${help}</p>${block}</div>${foot}`;
@@ -832,6 +948,15 @@
     },
     'setup-remove': (el) => { app.setup.players.splice(+el.dataset.i, 1); render(); },
     'setup-length': (el) => { app.setup.maxRounds = +el.dataset.n; render(); },
+    facility: (el) => act({ type: 'buildFacility', kind: el.dataset.kind }),
+    bail: () => act({ type: 'bail' }),
+    wait: () => act({ type: 'wait' }),
+    'lab-pick': (el) => act({ type: 'labPick', item: el.dataset.item }),
+    'lab-done': () => act({ type: 'labDone' }),
+    'arcade-play': (el) => act({ type: 'arcadePlay', game: el.dataset.game }),
+    hilo: (el) => act({ type: 'hiloGuess', higher: el.dataset.higher === '1' }),
+    'hilo-cash': () => act({ type: 'hiloCash' }),
+    'arcade-done': () => act({ type: 'arcadeDone' }),
     'setup-map': (el) => { app.setup.map = el.dataset.map; render(); },
     vehicle: (el) => act({ type: 'setVehicle', vehicle: el.dataset.v }),
     road: (el) => act({ type: 'chooseRoad', tile: +el.dataset.i }),
@@ -930,16 +1055,17 @@
     else if (!app.modal && !app.anim) {
       const onButton = e.target.matches && e.target.matches('button');
       if (key === 'r' || (key === ' ' && !onButton)) done = press('[data-act="roll"]');
-      else if (key === 'y') done = press('[data-act="yes"]');
-      else if (key === 'n') done = press('[data-act="no"]');
-      else if (key === 'e') done = press('[data-act="endTurn"]') || press('[data-act="shop-done"]') || press('[data-act="lottery-done"]');
+      else if (key === 'y') done = press('[data-act="yes"]') || press('[data-act="bail"]');
+      else if (key === 'n') done = press('[data-act="no"]') || press('[data-act="wait"]');
+      else if (key === 'c') done = press('[data-act="hilo-cash"]');
+      else if (key === 'e') done = press('[data-act="endTurn"]') || press('[data-act="shop-done"]') || press('[data-act="lottery-done"]') || press('[data-act="lab-done"]') || press('[data-act="arcade-done"]');
       else if (key === 'b') done = press('.center [data-act="bank"]');
       else if (key === 'm') done = press('.center [data-act="market"]') || press('.ticker');
       else if (key === 'v') {
         const btns = [...root.querySelectorAll('.vehicle-seg button')];
         const on = btns.findIndex((b) => b.classList.contains('on'));
         if (btns.length > 1) { btns[(on + 1) % btns.length].click(); done = true; }
-      } else if (/^[1-9]$/.test(key)) done = press(`.road-pick .road-btn:nth-child(${key})`) || press(`.hand [data-k="${+key - 1}"]`);
+      } else if (/^[1-9]$/.test(key)) done = press(`.center [data-num="${key}"]`) || press(`.road-pick .road-btn:nth-child(${key})`) || press(`.hand [data-k="${+key - 1}"]`);
     }
     if (done) e.preventDefault();
   });

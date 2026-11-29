@@ -44,7 +44,16 @@ function check(s, where) {
     const want = E.exits(s, p.pos, f.back ? -p.dir : p.dir);
     if (!f || f.left < 1 || f.options.length < 2 || f.options.join() !== want.join()) fail('bad fork');
   }
-  Object.keys(s.land).forEach((i) => { if (M.tiles[i].type !== 'land') fail('land record on a non-land tile'); });
+  Object.keys(s.land).forEach((i) => {
+    const type = M.tiles[i].type;
+    if (type !== 'land' && type !== 'big') fail('land record on a non-land tile');
+    if (type === 'big' && (s.land[i].level > 1 || (s.land[i].level === 1 && !D.FACILITIES[s.land[i].facility]))) fail(`bad big lot ${i}`);
+  });
+  M.tiles.forEach((t, i) => { if ((t.type === 'land' || t.type === 'big') && !s.land[i]) fail(`missing land record ${i}`); });
+  s.players.forEach((p) => { if (p.jail < 0 || p.jail > D.JAIL_TURNS) fail(`bad jail for ${p.name}`); });
+  if (s.phase === 'jail' && !(s.players[s.current].jail > 0)) fail('jail phase without a prisoner');
+  if (s.phase === 'lab' && (!s.pending || s.pending.offer.length !== new Set(s.pending.offer).size)) fail('bad lab offer');
+  if (s.phase === 'arcade' && s.pending.game === 'hilo' && (s.pending.pot < 0 || s.pending.round > D.HILO_ROUNDS)) fail('bad hi-lo game');
   if (s.bomb && (s.players[s.bomb.holder].bankrupt || s.bomb.turns < 1 || s.bomb.turns > D.BOMB_TURNS)) fail('bad time bomb');
   s.alliances.forEach((x) => {
     if (x.a === x.b || x.days < 1 || x.days > D.ALLIANCE_DAYS || s.players[x.a].bankrupt || s.players[x.b].bankrupt) fail('bad alliance');
@@ -100,6 +109,8 @@ const pickKeys = ['spiritJoins', 'spiritLeaves', 'owlBlocks', 'mineFizzle', 'upg
 console.log('spirit events (last 250 log lines per game):', Object.fromEntries(pickKeys.map((k) => [k, logCounts[k] || 0])));
 const cardKeys = ['bombPassed', 'bombBoom', 'robotCleaned', 'missileHit', 'frozenSkip', 'boughtOut', 'landSwapped', 'quake', 'allyFree', 'allianceEnds'];
 console.log('stage 5 card events:', Object.fromEntries(cardKeys.map((k) => [k, logCounts[k] || 0])));
+const spaceKeys = ['facility', 'arrested', 'bail', 'jailWait', 'labPick', 'mystery', 'slotWin', 'slotLose', 'hiloWin', 'hiloLose'];
+console.log('stage 6 space events:', Object.fromEntries(spaceKeys.map((k) => [k, logCounts[k] || 0])));
 const moveKeys = ['takesRoad', 'vehicle', 'buyCar', 'carWrecked', 'turnsAround', 'stays'];
 console.log('movement events:', Object.fromEntries(moveKeys.map((k) => [k, logCounts[k] || 0])), 'games per map:', mapGames);
 if (finished < GAMES * 0.95) { console.error('Too many games did not finish.'); process.exit(1); }

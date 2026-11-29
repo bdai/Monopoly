@@ -2,7 +2,7 @@
  * Fortune Road — rules engine. A state machine over one JSON-serialisable
  * state. Every change goes through dispatch(state, action).
  *
- * Phases: preRoll → (moving ⇄ fork) → decide | shop | lottery | postMove → next player.
+ * Phases: (jail →) preRoll → (moving ⇄ fork) → decide | shop | lottery | lab | arcade | postMove → next player.
  * The map is a road network: most tiles lead to one next tile, a fork leads
  * to two, and the player picks one (phase 'fork'). Each player faces a
  * direction (dir 1 = along the road, -1 = after a U-Turn).
@@ -42,8 +42,10 @@
 
   const mapOf = (s) => D.MAPS[s.map];
   const tile = (s, i) => mapOf(s).tiles[i];
-  const price = (s, i) => mapOf(s).districts[tile(s, i).d].price;
-  const upgradeCost = (s, i) => Math.round(price(s, i) * D.UPGRADE_RATE);
+  const isBig = (s, i) => tile(s, i).type === 'big';
+  const price = (s, i) => (isBig(s, i) ? D.BIG_PRICE : mapOf(s).districts[tile(s, i).d].price);
+  const upgradeCost = (s, i) => (isBig(s, i) ? D.FACILITY_COST : Math.round(price(s, i) * D.UPGRADE_RATE));
+  const maxLevel = (s, i) => (isBig(s, i) ? 1 : D.MAX_LEVEL);
   const districtTiles = (s, d) => mapOf(s).districtTiles[d];
   const round10 = (n) => Math.round(n / 10) * 10;
 
@@ -51,9 +53,28 @@
     return price(s, i) + s.land[i].level * upgradeCost(s, i);
   }
 
-  function toll(s, i) {
+  /**
+   * A big lot's toll depends on its facility and on the visitor: the Resort
+   * charges per point rolled, the Mall per lot the owner holds, and the Gas
+   * Station charges drivers double. Without a visitor it gives an estimate.
+   */
+  function bigToll(s, i, visitor) {
+    const L = s.land[i];
+    if (!L.level) return D.BIG_EMPTY_TOLL;
+    if (L.facility === 'mall') return D.MALL_RATE * ownedBy(s, L.owner).length;
+    if (L.facility === 'gas') return D.GAS_TOLL * (visitor !== undefined && s.players[visitor].vehicle === 'car' ? 2 : 1);
+    let roll = 7;
+    if (visitor !== undefined) {
+      const rolledNow = visitor === s.current && s.phase === 'moving' && s.dice && s.dice.length;
+      roll = rolledNow ? s.dice.reduce((a, b) => a + b, 0) : diceCount(s, visitor) * 3.5;
+    }
+    return round10(D.RESORT_RATE * roll);
+  }
+
+  function toll(s, i, visitor) {
     const L = s.land[i];
     if (!L || L.owner === null) return 0;
+    if (isBig(s, i)) return bigToll(s, i, visitor);
     const same = districtTiles(s, tile(s, i).d).filter((q) => s.land[q].owner === L.owner).length;
     return round10(price(s, i) * D.TOLL[L.level] * (1 + D.DISTRICT_BONUS * (same - 1)));
   }
@@ -151,7 +172,7 @@
       || playersOn(s, i).some((k) => k !== idx)));
   const swapTargets = (s, idx) => (ownedBy(s, idx).length ? Object.keys(s.land).map(Number)
     .filter((i) => s.land[i].owner !== null && s.land[i].owner !== idx) : []);
-  const disasterTargets = (s) => Object.keys(s.land).map(Number).filter((i) => s.land[i].level > 0);
+  const disasterTargets = (s) => Object.keys(s.land).map(Number).filter((i) => s.land[i].level > 0 && !isBig(s, i));
 
   function playerTargets(s, idx, item) {
     if (item === 'uturn') return alive(s);
@@ -199,7 +220,7 @@
 
   function createGame({ players, maxRounds = 0, seed, map = 'classic' }) {
     const s = {
-      version: 3,
+      version: 4,
       map: D.MAPS[map] ? map : 'classic',
       seed: seed === undefined ? Date.now() >>> 0 : seed,
       rng: 0,
@@ -208,7 +229,7 @@
         cash: D.START_CASH, points: D.START_POINTS, pos: 0, items: [],
         hospital: 0, turtle: 0, remote: null, bankrupt: false, spirit: null,
         deposit: 0, loan: 0, stocks: {}, stockCost: {}, tickets: [],
-        dir: 1, vehicle: 'scooter', garage: ['walk', 'scooter'], stay: false, frozen: 0,
+        dir: 1, vehicle: 'scooter', garage: ['walk', 'scooter'], stay: false, frozen: 0, jail: 0,
       })),
       land: {},
       blocks: {},
@@ -236,7 +257,10 @@
       moves: [],
     };
     s.rng = s.seed;
-    mapOf(s).tiles.forEach((t, i) => { if (t.type === 'land') s.land[i] = { owner: null, level: 0 }; });
+    mapOf(s).tiles.forEach((t, i) => {
+      if (t.type === 'land') s.land[i] = { owner: null, level: 0 };
+      if (t.type === 'big') s.land[i] = { owner: null, level: 0, facility: null };
+    });
     Object.entries(D.STOCKS).forEach(([id, st]) => { s.market[id] = { price: st.price, history: [st.price] }; });
     s.players.forEach((p) => p.items.push(randomItem(s)));
     spawnSpirit(s);
@@ -541,7 +565,7 @@
   function payToll(s, idx, i) {
     const p = s.players[idx];
     const owner = s.land[i].owner;
-    let amount = toll(s, i);
+    let amount = toll(s, i, idx);
     if (spiritOf(s, owner) === 'luckycat') amount *= 2;
     if (spiritOf(s, idx) === 'raincloud') amount *= 2;
     if (s.players[owner].hospital > 0) {
@@ -571,7 +595,8 @@
     s.lastLanded = i;
     log(s, 'landsOn', { p: idx }, { t: i });
     switch (t.type) {
-      case 'land': {
+      case 'land':
+      case 'big': {
         const L = s.land[i];
         if (L.owner === null) {
           if (p.cash >= price(s, i)) {
@@ -581,9 +606,9 @@
           }
           log(s, 'cantAfford', { p: idx }, { t: i });
         } else if (L.owner === idx) {
-          if (L.level < D.MAX_LEVEL && p.cash >= upgradeCostFor(s, idx, i)) {
+          if (L.level < maxLevel(s, i) && p.cash >= upgradeCostFor(s, idx, i)) {
             s.phase = 'decide';
-            s.pending = { type: 'upgrade', tile: i };
+            s.pending = { type: t.type === 'big' ? 'facility' : 'upgrade', tile: i };
             return;
           }
         } else {
@@ -608,6 +633,27 @@
       case 'shop':
         s.phase = 'shop';
         return;
+      case 'police':
+        arrest(s, idx);
+        break;
+      case 'lab':
+        if (p.items.length >= D.HAND_LIMIT) {
+          log(s, 'handFull', { p: idx });
+          break;
+        }
+        s.phase = 'lab';
+        s.pending = { type: 'lab', offer: labOffer(s) };
+        return;
+      case 'mystery':
+        applyMystery(s, idx, pick(s, D.MYSTERY));
+        break;
+      case 'arcade':
+        if (p.cash >= D.STAKE) {
+          s.phase = 'arcade';
+          s.pending = { type: 'arcade', game: null };
+          return;
+        }
+        break;
       case 'garage':
         if (!p.garage.includes('car') && p.cash >= D.VEHICLES.car.price) {
           s.phase = 'decide';
@@ -634,6 +680,122 @@
         break;
     }
     if (s.phase === 'moving') s.phase = 'postMove';
+  }
+
+  /* ---------- facilities and special spaces ---------- */
+
+  function arrest(s, idx) {
+    s.players[idx].jail = D.JAIL_TURNS;
+    log(s, 'arrested', { p: idx }, { n: D.JAIL_TURNS });
+    event(s, 'jail', { player: idx });
+  }
+
+  function goToJail(s, idx) {
+    const p = s.players[idx];
+    const to = mapOf(s).police;
+    s.moves.push({ player: idx, path: [to], kind: 'jump' });
+    p.pos = to;
+    arrest(s, idx);
+  }
+
+  /** Three different cards to choose from at the Research Lab. */
+  function labOffer(s) {
+    const offer = [];
+    for (let guard = 0; offer.length < D.LAB_OFFER && guard < 50; guard++) {
+      const it = randomItem(s);
+      if (!offer.includes(it)) offer.push(it);
+    }
+    return offer;
+  }
+
+  function applyMystery(s, idx, m) {
+    const p = s.players[idx];
+    s.lastCard = { kind: 'mystery', id: m.id, turn: s.turnCount };
+    log(s, 'mystery', { p: idx }, { my: m.id });
+    event(s, 'card', { player: idx });
+    switch (m.id) {
+      case 'teleport': {
+        const away = ['mystery', 'police', 'hospital'];
+        const options = mapOf(s).tiles.map((_, i) => i).filter((i) => i !== p.pos && !away.includes(tile(s, i).type));
+        const to = pick(s, options);
+        s.moves.push({ player: idx, path: [to], kind: 'jump' });
+        p.pos = to;
+        if (idx === s.current && mapOf(s).banks.includes(to)) s.bankAccess = true;
+        land(s, idx);
+        break;
+      }
+      case 'treasure': {
+        const got = Math.min(5000, round10(netWorth(s, idx) * 0.1));
+        p.cash += got;
+        log(s, 'treasure', { p: idx }, { m: got });
+        break;
+      }
+      case 'twoCards':
+        giveItem(s, idx);
+        giveItem(s, idx);
+        break;
+      case 'freeLevel': {
+        const lots = ownedBy(s, idx).filter((i) => !isBig(s, i) && s.land[i].level < D.MAX_LEVEL);
+        if (lots.length) {
+          const i = pick(s, lots);
+          s.land[i].level += 1;
+          log(s, 'ghostBuilds', { t: i }, { lv: s.land[i].level });
+          event(s, 'upgrade', { player: idx, level: s.land[i].level });
+        } else {
+          p.cash += 2000;
+          log(s, 'ghostPays', { p: idx }, { m: 2000 });
+        }
+        break;
+      }
+      case 'spirit':
+        attachSpirit(s, idx, pick(s, Object.keys(D.SPIRITS)));
+        break;
+      case 'police':
+        goToJail(s, idx);
+        break;
+      case 'bomb':
+        if (!s.bomb && spiritOf(s, idx) !== 'owl') {
+          s.bomb = { holder: idx, turns: D.BOMB_TURNS };
+          log(s, 'bombPlanted', { p: idx }, { n: D.BOMB_TURNS });
+          event(s, 'bomb', { player: idx });
+        } else log(s, 'bombDud', { p: idx });
+        break;
+      case 'robbed': {
+        const others = alive(s).filter((k) => k !== idx);
+        const amount = round10(p.cash * 0.15);
+        if (others.length && amount > 0) {
+          const poor = others.reduce((a, b) => (s.players[b].cash < s.players[a].cash ? b : a));
+          log(s, 'robbed', { p: idx }, { m: amount }, { p: poor });
+          pay(s, idx, poor, amount);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  /** Arcade games. Each costs the stake; results stay in s.pending until the player leaves. */
+  function playSlots(s, idx) {
+    const p = s.players[idx];
+    const reels = [0, 1, 2].map(() => pick(s, D.SLOT_SYMBOLS));
+    const most = Math.max(...reels.map((r) => reels.filter((x) => x === r).length));
+    const win = most === 3 ? D.STAKE * D.SLOT_TRIPLE : most === 2 ? D.STAKE * D.SLOT_PAIR : 0;
+    p.cash += win;
+    s.pending = { type: 'arcade', game: 'slots', reels, win, over: true };
+    if (win) { log(s, 'slotWin', { p: idx }, { m: win }); event(s, 'jackpot', { player: idx }); }
+    else { log(s, 'slotLose', { p: idx }, { m: D.STAKE }); event(s, 'pay', { player: idx }); }
+  }
+
+  const drawCard = (s) => 1 + Math.floor(rand(s) * 13);
+
+  function hiloCashOut(s, idx) {
+    const g = s.pending;
+    s.players[idx].cash += g.pot;
+    g.over = true;
+    g.result = 'won';
+    log(s, 'hiloWin', { p: idx }, { m: g.pot });
+    event(s, 'jackpot', { player: idx });
   }
 
   /* ---------- chance and news ---------- */
@@ -764,7 +926,7 @@
       break;
     }
     s.current = n;
-    s.phase = 'preRoll';
+    s.phase = s.players[n].jail > 0 ? 'jail' : 'preRoll';
     s.bankAccess = mapOf(s).banks.includes(s.players[n].pos);
     s.tradesThisTurn = 0;
     log(s, 'turnOf', { p: n });
@@ -1065,6 +1227,7 @@
       case 'decide': {
         if (s.phase !== 'decide') return 'Nothing to decide.';
         const { type, tile: i } = s.pending;
+        if (a.yes && type === 'facility') return 'Choose a facility.';
         if (a.yes && type === 'car' && p.cash >= D.VEHICLES.car.price) {
           p.cash -= D.VEHICLES.car.price;
           p.garage.push('car');
@@ -1170,6 +1333,101 @@
         if (p.tickets.length >= D.TICKETS_PER_MONTH) s.phase = 'postMove';
         return '';
       }
+      case 'buildFacility': {
+        if (s.phase !== 'decide' || s.pending.type !== 'facility') return 'Nothing to build here.';
+        if (!D.FACILITIES[a.kind]) return 'Choose a facility.';
+        const i = s.pending.tile;
+        const cost = upgradeCostFor(s, actor, i);
+        if (p.cash < cost) return 'Not enough cash.';
+        p.cash -= cost;
+        s.land[i].level = 1;
+        s.land[i].facility = a.kind;
+        log(s, 'facility', { p: actor }, { fa: a.kind }, { t: i }, { m: cost });
+        event(s, 'upgrade', { player: actor, level: D.MAX_LEVEL });
+        s.pending = null;
+        s.phase = 'postMove';
+        return '';
+      }
+      case 'bail':
+        if (s.phase !== 'jail') return 'You are not in jail.';
+        if (p.cash < D.BAIL) return 'Not enough cash.';
+        p.cash -= D.BAIL;
+        p.jail = 0;
+        log(s, 'bail', { p: actor }, { m: D.BAIL });
+        event(s, 'pay', { player: actor });
+        s.phase = 'preRoll';
+        return '';
+      case 'wait':
+        if (s.phase !== 'jail') return 'You are not in jail.';
+        p.jail -= 1;
+        log(s, 'jailWait', { p: actor }, { n: p.jail });
+        tickBomb(s, actor);
+        nextTurn(s);
+        return '';
+      case 'labPick': {
+        if (s.phase !== 'lab') return 'The lab is closed.';
+        if (!s.pending.offer.includes(a.item)) return 'Choose one of the cards on offer.';
+        if (p.items.length >= D.HAND_LIMIT) return 'Your hand is full.';
+        p.items.push(a.item);
+        log(s, 'labPick', { p: actor }, { i: a.item });
+        event(s, 'getItem', { player: actor });
+        s.pending = null;
+        s.phase = 'postMove';
+        return '';
+      }
+      case 'labDone':
+        if (s.phase !== 'lab') return 'The lab is closed.';
+        s.pending = null;
+        s.phase = 'postMove';
+        return '';
+      case 'arcadePlay': {
+        if (s.phase !== 'arcade' || s.pending.game) return 'Pick a game first.';
+        if (a.game !== 'slots' && a.game !== 'hilo') return 'Pick a game first.';
+        if (p.cash < D.STAKE) return 'Not enough cash.';
+        p.cash -= D.STAKE;
+        if (a.game === 'slots') playSlots(s, actor);
+        else {
+          const card = drawCard(s);
+          s.pending = { type: 'arcade', game: 'hilo', card, cards: [card], pot: D.STAKE, round: 0, over: false };
+          log(s, 'hiloStart', { p: actor }, { m: D.STAKE });
+        }
+        return '';
+      }
+      case 'hiloGuess': {
+        const g = s.pending;
+        if (s.phase !== 'arcade' || !g || g.game !== 'hilo' || g.over) return 'Pick a game first.';
+        const next = drawCard(s);
+        g.cards.push(next);
+        if (next !== g.card) {
+          if (a.higher ? next > g.card : next < g.card) {
+            g.pot *= 2;
+            g.round += 1;
+            if (g.round >= D.HILO_ROUNDS) hiloCashOut(s, actor);
+          } else {
+            g.over = true;
+            g.result = 'lost';
+            log(s, 'hiloLose', { p: actor }, { m: g.pot });
+            event(s, 'pay', { player: actor });
+            g.pot = 0;
+          }
+        }
+        g.card = next;
+        return '';
+      }
+      case 'hiloCash': {
+        const g = s.pending;
+        if (s.phase !== 'arcade' || !g || g.game !== 'hilo' || g.over) return 'Pick a game first.';
+        hiloCashOut(s, actor);
+        return '';
+      }
+      case 'arcadeDone': {
+        if (s.phase !== 'arcade') return 'The arcade is closed.';
+        const g = s.pending;
+        if (g && g.game === 'hilo' && !g.over) hiloCashOut(s, actor);
+        s.pending = null;
+        s.phase = 'postMove';
+        return '';
+      }
       case 'lotteryDone':
         if (s.phase !== 'lottery') return 'The lottery kiosk is closed.';
         s.phase = 'postMove';
@@ -1203,7 +1461,7 @@
     price, upgradeCost, toll, landValue, netWorth, ownedBy, alive, mapOf, tile,
     itemTargets, blockTargets, districtTiles, dateOf, upgradeCostFor,
     stockValue, loanRoom, landTotal, exits, isFork, routes, diceCount, remoteRange,
-    blocksAhead, allied, playersOn,
+    blocksAhead, allied, playersOn, isBig, maxLevel,
   };
   if (isNode) module.exports = Engine;
   else (root.FR = root.FR || {}).Engine = Engine;
