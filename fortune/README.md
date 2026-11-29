@@ -67,11 +67,33 @@ Open http://localhost:8765/fortune/ while the repo's dev server runs
   at $500 each. The draw is on the 1st; winners share the jackpot, otherwise it grows.
 - Bots bank, borrow, trade and gamble to their personality (Grandpa Zhou saves,
   Fei gambles, Dr. Hu trades).
+- **Bot difficulty** (set per bot on the setup screen):
+  - **Easy** bots hesitate: they pass on some lots, build less, rarely play cards,
+    and sometimes pick a road or vehicle without thinking.
+  - **Normal** bots play their character's personality as is.
+  - **Hard** bots play cards whenever they help, act on smaller edges, and invest
+    harder, keeping back only what the worst rival toll could cost them.
+  - In three-player test games with one bot of each level, Easy wins about 11%,
+    Normal 36% and Hard 53%.
+- **Save slots:** three slots on the start screen, each showing the map, day,
+  players and when it was saved. Games save automatically to their slot. From the
+  menu you can copy the current game to another slot, or go back to the start
+  screen (the game stays saved). A finished game frees its slot. A save from
+  before slots existed moves into the first free slot.
+- **Animations:** a played card flips up in the middle of the board, a bought lot
+  gets a "SOLD!" stamp, buildings bounce up, and tolls float off the tile.
+  Drawn chance, news and mystery cards flip over. All of this is skipped when the
+  system asks for reduced motion.
+- **End-of-game stats** open when the game ends (or press T):
+  - a table ranking everyone by net worth, with peak worth, lots, buildings,
+    tolls paid and earned, and cards played;
+  - a chart of everyone's net worth by day;
+  - awards such as Toll King, Land Baron and Card Shark.
 - Can't pay? Savings are used first, then shares are sold, then your cheapest
   lots go to the bank at half value; if that's not enough you're bankrupt.
   Last player standing wins, or the richest when the day limit runs out.
 - English and Simplified Chinese, sound effects, keyboard shortcuts
-  (R roll, V vehicle, 1–3 pick a road / game / facility, C cash out, Y/N, E end turn, 1–6 cards, B bank, M stocks, L language, S sound,
+  (R roll, V vehicle, 1–3 pick a road / game / facility, C cash out, Y/N, E end turn, 1–6 cards, B bank, M stocks, T stats, L language, S sound,
   ? help), and a
   layout that fits 1024×768 TVs.
 
@@ -86,7 +108,7 @@ fortune/js/ai.js          bots with character personalities
 fortune/js/i18n.js        English and Chinese text
 fortune/js/sound.js       synthesised sound effects (copy of the main game's)
 fortune/js/ui.js          setup, board, panels, animation, hotkeys
-fortune/tests/sim.js      hundreds of all-bot games with invariant checks → node fortune/tests/sim.js
+fortune/tests/sim.js      hundreds of all-bot games with invariant checks, plus an easy / normal / hard comparison → node fortune/tests/sim.js
 ```
 
 ## Roadmap
@@ -97,4 +119,4 @@ fortune/tests/sim.js      hundreds of all-bot games with invariant checks → no
 4. ~~Movement: vehicles (1–3 dice), forks in the road, reverse / stay cards, a second map~~ — done
 5. ~~More cards: time bomb, cleaner robot, long-range strike, freeze, forced purchase, swap lots, disaster, alliance~~ — done
 6. ~~Facilities and spaces: big lots with facilities, research lab, jail, mystery house, mini-games~~ — done
-7. Polish: card and building animations, bot difficulty, save slots, end-game stats
+7. ~~Polish: card and building animations, bot difficulty, save slots, end-game stats~~ — done

@@ -21,7 +21,39 @@
     });
   }
 
-  const personality = (s, idx) => D.CHARACTERS[s.players[idx].char].ai;
+  /**
+   * A bot's settings: its character's personality, adjusted for its difficulty.
+   * Easy bots hesitate (they pass on some lots and build less), rarely play
+   * cards and sometimes pick a road or vehicle without thinking. Hard bots play
+   * cards whenever they help, act on smaller edges, and invest harder, keeping
+   * back only what the worst rival toll on the board could cost them.
+   */
+  function personality(s, idx) {
+    const base = D.CHARACTERS[s.players[idx].char].ai;
+    const level = s.players[idx].level || 'normal';
+    if (level === 'normal') return base;
+    const P = { ...base };
+    if (level === 'easy') {
+      P.upgrade = base.upgrade * 1.5;
+      P.itemUse = base.itemUse * 0.4;
+      P.trader = 0;
+      P.saver = 0;
+      P.mistake = 0.35;
+      P.edge = 1.6;
+    } else {
+      // The toll as listed, not for my current vehicle: otherwise switching vehicle
+      // would change my reserve, and with it which vehicle looks best.
+      const worst = Math.max(0, ...Object.keys(s.land).filter((i) => s.land[i].owner !== null && s.land[i].owner !== idx).map((i) => E.toll(s, +i)));
+      P.reserve = Math.max(Math.round(base.reserve * 0.6), Math.round(worst * 0.6));
+      P.itemUse = Math.max(base.itemUse, 0.85);
+      P.edge = 0.6;
+    }
+    return P;
+  }
+  /** How big an advantage a bot needs before acting on it (smaller for hard bots). */
+  const edge = (P, n) => n * (P.edge || 1);
+  /** Easy bots sometimes don't think it through. */
+  const careless = (s, idx, P, salt) => !!P.mistake && whim(s, idx, salt) < P.mistake;
 
   /** A repeatable "dice roll" for bot choices, so bots don't disturb the game's own random numbers. */
   const whim = (s, idx, salt) => (((s.turnCount + 1) * 7919 + idx * 104729 + salt * 1299709) % 1000) / 1000;
@@ -115,18 +147,18 @@
     const n = E.diceCount(s, idx);
     const expected = expectedRoll(s, idx, P, p.dir, n);
     // Stay Put: the tile I'm on is worth more than wherever the dice send me.
-    if (has('stay') && !p.stay && tileScore(s, idx, p.pos, P) - expected > 800) return use('stay');
+    if (has('stay') && !p.stay && tileScore(s, idx, p.pos, P) - expected > edge(P, 800)) return use('stay');
     // Remote dice: steer onto a good tile or away from a costly one.
     if (has('remote')) {
       const [lo, hi] = E.remoteRange(s, idx);
       let best = lo;
       for (let t = lo; t <= hi; t++) if (rollScore(s, idx, t, P) > rollScore(s, idx, best, P)) best = t;
-      if (rollScore(s, idx, best, P) - expected > 1500) return use('remote', { value: best });
+      if (rollScore(s, idx, best, P) - expected > edge(P, 1500)) return use('remote', { value: best });
     }
     // U-Turn: turn myself around if the road behind is much better,
     // or turn a rival around if that sends them somewhere worse.
     if (has('uturn')) {
-      if (expectedRoll(s, idx, P, -p.dir, n) - expected > 1500) return use('uturn', { player: idx });
+      if (expectedRoll(s, idx, P, -p.dir, n) - expected > edge(P, 1500)) return use('uturn', { player: idx });
       if (!shielded(s, rival) && keen(9)) {
         const RP = personality(s, rival);
         const rn = E.diceCount(s, rival);
@@ -258,6 +290,7 @@
     const p = s.players[idx];
     if (p.garage.length < 2 || p.stay || p.turtle > 0 || p.remote || (p.spirit && p.spirit.id === 'snail')) return null;
     const P = personality(s, idx);
+    if (careless(s, idx, P, 50)) return null;
     // A small bonus per die keeps bots moving: walking is for careful steps, not every turn.
     // Score each vehicle as if already riding it (some tolls depend on the vehicle), then put it back.
     const value = (v) => {
@@ -288,6 +321,7 @@
       case 'fork': {
         const { left, options } = s.pending;
         const dir = s.pending.back ? -p.dir : p.dir;
+        if (careless(s, idx, P, 51)) return { type: 'chooseRoad', player: idx, tile: options[Math.floor(whim(s, idx, 52) * options.length)] };
         const best = options.reduce((a, b) => (rollScore(s, idx, left, P, dir, b) > rollScore(s, idx, left, P, dir, a) ? b : a));
         return { type: 'chooseRoad', player: idx, tile: best };
       }
@@ -295,7 +329,7 @@
         return { type: p.cash - D.BAIL >= P.reserve * 0.8 ? 'bail' : 'wait', player: idx };
       case 'lab': {
         const offer = s.pending.offer;
-        const pickIt = P.likes.find((it) => offer.includes(it)) || offer[0];
+        const pickIt = careless(s, idx, P, 53) ? offer[Math.floor(whim(s, idx, 54) * offer.length)] : P.likes.find((it) => offer.includes(it)) || offer[0];
         return p.items.length < D.HAND_LIMIT ? { type: 'labPick', player: idx, item: pickIt } : { type: 'labDone', player: idx };
       }
       case 'arcade': {
@@ -330,12 +364,14 @@
           if (p.cash - E.upgradeCostFor(s, idx, i) < P.reserve * P.upgrade) return { type: 'decide', player: idx, yes: false };
           const lots = E.ownedBy(s, idx).length;
           const est = { resort: D.RESORT_RATE * 7.5, mall: D.MALL_RATE * (lots + 2), gas: D.GAS_TOLL * 1.2 };
-          const kind = Object.keys(est).reduce((a, b) => (est[b] > est[a] ? b : a));
+          const kinds = Object.keys(est);
+          const kind = careless(s, idx, P, 55) ? kinds[Math.floor(whim(s, idx, 56) * kinds.length)] : kinds.reduce((a, b) => (est[b] > est[a] ? b : a));
           return { type: 'buildFacility', player: idx, kind };
         }
         if (type === 'car') return { type: 'decide', player: idx, yes: P.drives && p.cash - D.VEHICLES.car.price >= P.reserve };
         if (type === 'buy') {
           const left = p.cash - E.price(s, i);
+          if (careless(s, idx, P, 57)) return { type: 'decide', player: idx, yes: false };
           return { type: 'decide', player: idx, yes: left >= P.reserve || (left >= 0 && districtWouldComplete(s, idx, i)) };
         }
         return { type: 'decide', player: idx, yes: p.cash - E.upgradeCostFor(s, idx, i) >= P.reserve * P.upgrade };

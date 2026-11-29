@@ -73,14 +73,15 @@ function check(s, where) {
     if (p.bankrupt && p.spirit && p.spirit.days > D.SPIRIT_DAYS) fail('spirit on bankrupt player');
   });
   if (s.phase !== 'gameOver' && s.players[s.current].bankrupt) fail('bankrupt player is current');
+  if (s.stats.length !== s.players.length || s.history.length < 1) fail('missing stats');
+  s.stats.forEach((st) => { if (Object.values(st).some((v) => !(v >= 0))) fail('bad stat'); });
+  if (s.stats.reduce((a, st) => a + st.tollsPaid - st.tollsEarned, 0) !== 0) fail('tolls paid and earned differ');
+  s.players.forEach((p) => { if (!D.BOT_LEVELS.includes(p.level)) fail(`bad level for ${p.name}`); });
 }
 
-for (let g = 0; g < GAMES; g++) {
-  const n = 2 + (g % 3);
-  const players = Array.from({ length: n }, (_, i) => ({ char: chars[(g + i) % chars.length], name: `B${i}`, isBot: true }));
-  const map = g % 2 ? 'valley' : 'classic';
-  mapGames[map] = (mapGames[map] || 0) + 1;
-  const s = E.createGame({ players, seed: g + 1, maxRounds: g % 4 === 0 ? 30 : 0, map });
+/** Play one all-bot game to the end, checking invariants after every action. */
+function play(g, players, opts) {
+  const s = E.createGame({ players, ...opts });
   let steps = 0;
   while (s.phase !== 'gameOver' && steps < 40000) {
     const a = AI.decide(s);
@@ -90,6 +91,20 @@ for (let g = 0; g < GAMES; g++) {
     check(s, `game ${g} step ${steps}`);
     steps++;
   }
+  if (s.phase === 'gameOver') {
+    const days = s.round - (s.maxRounds && s.round > s.maxRounds ? 1 : 0);
+    if (s.history.length < days || s.history.length > days + 1) throw new Error(`game ${g}: history has ${s.history.length} days, game had ${days}`);
+    if (s.history[s.history.length - 1][s.winner] !== E.netWorth(s, s.winner)) throw new Error(`game ${g}: last snapshot is not the final worth`);
+  }
+  return s;
+}
+
+for (let g = 0; g < GAMES; g++) {
+  const n = 2 + (g % 3);
+  const players = Array.from({ length: n }, (_, i) => ({ char: chars[(g + i) % chars.length], name: `B${i}`, isBot: true, level: D.BOT_LEVELS[(g + i) % 3] }));
+  const map = g % 2 ? 'valley' : 'classic';
+  mapGames[map] = (mapGames[map] || 0) + 1;
+  const s = play(g, players, { seed: g + 1, maxRounds: g % 4 === 0 ? 30 : 0, map });
   s.log.forEach((l) => { logCounts[l.k] = (logCounts[l.k] || 0) + 1; });
   if (s.phase === 'gameOver') {
     finished++;
@@ -114,4 +129,18 @@ console.log('stage 6 space events:', Object.fromEntries(spaceKeys.map((k) => [k,
 const moveKeys = ['takesRoad', 'vehicle', 'buyCar', 'carWrecked', 'turnsAround', 'stays'];
 console.log('movement events:', Object.fromEntries(moveKeys.map((k) => [k, logCounts[k] || 0])), 'games per map:', mapGames);
 if (finished < GAMES * 0.95) { console.error('Too many games did not finish.'); process.exit(1); }
+
+// Difficulty check: three-player games with one bot of each level. Every
+// character and seat plays every level equally often, so only the level differs.
+const LEVEL_GAMES = 180;
+const levelWins = { easy: 0, normal: 0, hard: 0 };
+const PERMS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+for (let g = 0; g < LEVEL_GAMES; g++) {
+  const perm = PERMS[g % 6];
+  const players = [0, 1, 2].map((i) => ({ char: chars[(Math.floor(g / 6) + i) % chars.length], name: `L${i}`, isBot: true, level: D.BOT_LEVELS[perm[i]] }));
+  const s = play(1000 + g, players, { seed: 5000 + g, maxRounds: 40, map: g % 2 ? 'valley' : 'classic' });
+  if (s.phase === 'gameOver') levelWins[s.players[s.winner].level] += 1;
+}
+console.log(`difficulty (${LEVEL_GAMES} games, one bot of each level):`, Object.fromEntries(Object.entries(levelWins).map(([k, v]) => [k, `${Math.round((v / LEVEL_GAMES) * 100)}%`])));
+if (!(levelWins.hard > levelWins.normal && levelWins.normal > levelWins.easy)) { console.error('Harder bots should win more often.'); process.exit(1); }
 console.log('All invariants held.');

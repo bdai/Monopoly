@@ -218,7 +218,7 @@
   // Mystery House surprises.
   const MYSTERY = [
     { id: 'teleport', text: T('A trapdoor! You pop out somewhere else on the map.', '机关暗门！你从地图的另一个地方冒了出来。') },
-    { id: 'treasure', text: T('You find a treasure chest in the attic: 10% of your worth (up to {m:5000}).', '你在阁楼找到一箱宝藏：总资产的 10%（最多 {m:5000}）。') },
+    { id: 'treasure', text: T('You find a treasure chest in the attic: 10% of your worth (at least {m:200}, up to {m:5000}).', '你在阁楼找到一箱宝藏：总资产的 10%（最少 {m:200}，最多 {m:5000}）。') },
     { id: 'twoCards', text: T('A dusty box holds two item cards.', '一个落满灰的盒子里有两张道具卡。') },
     { id: 'freeLevel', text: T('A friendly ghost builds a free level on one of your lots.', '友善的幽灵帮你在一块地上免费加盖一层。') },
     { id: 'spirit', text: T('A spirit was hiding in the closet, and it follows you out.', '衣柜里躲着一只精灵，它跟着你出来了。') },
@@ -446,6 +446,7 @@
     MAX_LEVEL: 5,
     BLOCK_RANGE: 8,
     REMOTE_MAX: 18,
+    BOT_LEVELS: ['easy', 'normal', 'hard'],
     SPIRIT_DAYS: 5,
     SPIRITS_ON_BOARD: 3,
     SPIRIT_SPAWN_CHANCE: 0.5,

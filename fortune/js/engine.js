@@ -15,6 +15,7 @@
 
   const isNode = typeof module !== 'undefined' && module.exports;
   const D = isNode ? require('./data.js') : root.FR.Data;
+  const LEVELS = D.BOT_LEVELS;
 
   /* ---------- randomness (seeded, stored in the state) ---------- */
 
@@ -214,13 +215,32 @@
     s.log.push({ k, a });
     if (s.log.length > 250) s.log.splice(0, s.log.length - 250);
   }
-  const event = (s, type, data) => s.events.push({ type, ...data });
+  /** Record something that happened (for sounds and animations) and count it in the end-of-game stats. */
+  function event(s, type, data) {
+    s.events.push({ type, ...data });
+    const st = s.stats;
+    if (!st) return;
+    if (type === 'toll') { st[data.player].tollsPaid += data.amount; st[data.owner].tollsEarned += data.amount; }
+    else if (type === 'buy' && data.tile !== undefined) st[data.player].bought += 1;
+    else if (type === 'upgrade' && data.tile !== undefined) st[data.player].built += 1;
+    else if (type === 'useItem') st[data.player].cards += 1;
+  }
+
+  /** Note everyone's net worth for the day (the stats screen draws it as a chart). */
+  function snapshot(s) {
+    if (!s.stats) return;
+    const row = s.players.map((_, i) => netWorth(s, i));
+    row.forEach((w, i) => { if (w > s.stats[i].peak) s.stats[i].peak = w; });
+    s.history.push(row);
+  }
+
+  const newStats = (n) => Array.from({ length: n }, () => ({ tollsPaid: 0, tollsEarned: 0, bought: 0, built: 0, cards: 0, peak: D.START_CASH }));
 
   /* ---------- creating a game ---------- */
 
   function createGame({ players, maxRounds = 0, seed, map = 'classic' }) {
     const s = {
-      version: 4,
+      version: 5,
       map: D.MAPS[map] ? map : 'classic',
       seed: seed === undefined ? Date.now() >>> 0 : seed,
       rng: 0,
@@ -230,7 +250,10 @@
         hospital: 0, turtle: 0, remote: null, bankrupt: false, spirit: null,
         deposit: 0, loan: 0, stocks: {}, stockCost: {}, tickets: [],
         dir: 1, vehicle: 'scooter', garage: ['walk', 'scooter'], stay: false, frozen: 0, jail: 0,
+        level: LEVELS.includes(p.level) ? p.level : 'normal',
       })),
+      stats: newStats(players.length),
+      history: [], // net worth of every player at the start of each day
       land: {},
       blocks: {},
       spirits: [], // spirits waiting on the road: { id, pos }
@@ -267,6 +290,7 @@
     spawnSpirit(s);
     log(s, 'gameStart');
     log(s, 'turnOf', { p: 0 });
+    snapshot(s);
     return s;
   }
 
@@ -342,6 +366,7 @@
     s.phase = 'gameOver';
     s.winner = winner;
     s.pending = null;
+    snapshot(s);
     if (why === 'rounds') log(s, 'roundsOver');
     log(s, 'winner', { p: winner });
     event(s, 'win', { player: winner });
@@ -725,7 +750,7 @@
         break;
       }
       case 'treasure': {
-        const got = Math.min(5000, round10(netWorth(s, idx) * 0.1));
+        const got = Math.max(200, Math.min(5000, round10(netWorth(s, idx) * 0.1))); // never negative, even when loans outweigh everything
         p.cash += got;
         log(s, 'treasure', { p: idx }, { m: got });
         break;
@@ -740,7 +765,7 @@
           const i = pick(s, lots);
           s.land[i].level += 1;
           log(s, 'ghostBuilds', { t: i }, { lv: s.land[i].level });
-          event(s, 'upgrade', { player: idx, level: s.land[i].level });
+          event(s, 'upgrade', { player: idx, level: s.land[i].level, tile: i });
         } else {
           p.cash += 2000;
           log(s, 'ghostPays', { p: idx }, { m: 2000 });
@@ -909,6 +934,7 @@
           return;
         }
         newDay(s);
+        snapshot(s);
       }
       const p = s.players[n];
       if (p.bankrupt) continue;
@@ -1150,7 +1176,7 @@
         s.players[owner].cash += value;
         s.land[i].owner = idx;
         log(s, 'boughtOut', { p: idx }, { t: i }, { p: owner }, { m: value });
-        event(s, 'buy', { player: idx });
+        event(s, 'buy', { player: idx, tile: i });
         break;
       }
       case 'swapland': {
@@ -1160,7 +1186,7 @@
         s.land[theirs].owner = idx;
         s.land[mine].owner = owner;
         log(s, 'landSwapped', { p: idx }, { t: mine }, { p: owner }, { t: theirs });
-        event(s, 'buy', { player: idx });
+        event(s, 'buy', { player: idx, tile: theirs, swap: true });
         break;
       }
       case 'disaster': {
@@ -1238,14 +1264,14 @@
           p.cash -= price(s, i);
           s.land[i].owner = actor;
           log(s, 'buy', { p: actor }, { t: i }, { m: price(s, i) });
-          event(s, 'buy', { player: actor });
+          event(s, 'buy', { player: actor, tile: i });
         } else if (a.yes && type === 'upgrade' && p.cash >= upgradeCostFor(s, actor, i)) {
           const cost = upgradeCostFor(s, actor, i);
           p.cash -= cost;
           s.land[i].level += 1;
           if (cost) log(s, 'upgrade', { p: actor }, { lv: s.land[i].level }, { t: i }, { m: cost });
           else log(s, 'upgradeFree', { p: actor }, { lv: s.land[i].level }, { t: i });
-          event(s, 'upgrade', { player: actor, level: s.land[i].level });
+          event(s, 'upgrade', { player: actor, level: s.land[i].level, tile: i });
         } else if (type === 'buy') {
           log(s, 'skipBuy', { p: actor }, { t: i });
         }
@@ -1343,7 +1369,7 @@
         s.land[i].level = 1;
         s.land[i].facility = a.kind;
         log(s, 'facility', { p: actor }, { fa: a.kind }, { t: i }, { m: cost });
-        event(s, 'upgrade', { player: actor, level: D.MAX_LEVEL });
+        event(s, 'upgrade', { player: actor, level: D.MAX_LEVEL, tile: i, facility: a.kind });
         s.pending = null;
         s.phase = 'postMove';
         return '';
@@ -1461,7 +1487,7 @@
     price, upgradeCost, toll, landValue, netWorth, ownedBy, alive, mapOf, tile,
     itemTargets, blockTargets, districtTiles, dateOf, upgradeCostFor,
     stockValue, loanRoom, landTotal, exits, isFork, routes, diceCount, remoteRange,
-    blocksAhead, allied, playersOn, isBig, maxLevel,
+    blocksAhead, allied, playersOn, isBig, maxLevel, newStats,
   };
   if (isNode) module.exports = Engine;
   else (root.FR = root.FR || {}).Engine = Engine;

@@ -168,7 +168,9 @@ kbd.hk {
 .shop-item { flex-direction: column; align-items: center; text-align: center; gap: 0.1em; padding: 0.35em 0.2em; }
 .shop-item .cost { font-size: 0.85em; color: var(--accent-dark); font-weight: 800; }
 button.num { min-width: 2.4em; padding: 0.4em 0.5em; }
-.game-card { width: 100%; border-radius: 12px; overflow: hidden; border: 2px solid #8e6fd8; background: #fff; animation: pop 0.3s ease-out; }
+.game-card { width: 100%; border-radius: 12px; overflow: hidden; border: 2px solid #8e6fd8; background: #fff; }
+.game-card.fresh { animation: card-flip 0.55s ease-out; transform-origin: center; }
+@keyframes card-flip { 0% { transform: perspective(600px) rotateY(90deg) scale(0.8); opacity: 0; } 60% { transform: perspective(600px) rotateY(-12deg) scale(1.03); opacity: 1; } 100% { transform: none; } }
 .game-card.chance { border-color: #8e6fd8; }
 .game-card.news { border-color: #2d98da; }
 .game-card-head { background: #8e6fd8; color: #fff; font-weight: 900; padding: 0.25em; font-size: 0.85em; }
@@ -238,7 +240,8 @@ ul.rules li { margin-bottom: 6px; line-height: 1.45; }
   .setup-row { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dice.rolling .die, .board.animating .token.hop, .tile.target, .game-card, .bubble { animation: none; }
+  .dice.rolling .die, .board.animating .token.hop, .tile.target, .game-card, .bubble, .tile.fx-buy, .tile.fx-build, .big-area.fx-build { animation: none; }
+  .fx-layer { display: none; }
 }
 
 /* spirits */
@@ -333,3 +336,56 @@ td.danger { color: var(--danger); }
 .pcard:last-child { border-color: var(--accent); animation: pop 0.3s ease-out; }
 .game-card.mystery { border-color: #7048e8; }
 .game-card.mystery .game-card-head { background: #7048e8; }
+
+/* stage 7: save slots */
+.slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.slot-card { display: flex; flex-direction: column; gap: 4px; text-align: left; background: #fff; color: var(--ink); border: 3px solid transparent; border-radius: 14px; padding: 10px 14px; font: inherit; }
+.slot-card.empty { justify-content: center; min-height: 96px; background: rgba(255, 255, 255, 0.82); border-style: dashed; border-color: #b8c4cc; cursor: pointer; }
+.slot-card.on { border-color: var(--accent); border-style: solid; box-shadow: 0 0 0 2px #fff inset; }
+.slot-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.slot-who { font-family: var(--emoji); font-size: 1.35rem; letter-spacing: 2px; }
+.slot-who .out { opacity: 0.3; filter: grayscale(1); }
+.slot-btns button { white-space: nowrap; }
+.slot-btns { gap: 6px; margin-top: 4px; align-items: center; justify-content: flex-start; }
+.slot-btns .icon-btn { margin-left: auto; }
+.slot-note { margin: 8px 0 0; font-size: 0.92rem; opacity: 0.9; }
+.level-pick { font: inherit; font-size: 0.9rem; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
+
+/* stage 7: end-of-game stats */
+.modal.stats-modal { max-width: 760px; }
+.table-scroll { overflow-x: auto; }
+table.stats { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+table.stats th { text-align: right; font-size: 0.74rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; padding: 4px; white-space: nowrap; }
+table.stats td { padding: 6px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.stats td.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.stats tr.win td { background: #fff6e8; font-weight: 700; }
+.danger { color: #d63031; }
+.worth-chart { width: 100%; height: auto; display: block; margin-bottom: 8px; }
+.worth-chart text { font-size: 11px; fill: var(--muted); }
+.worth-chart .grid { stroke: var(--line); stroke-width: 1; }
+.awards { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px 14px; }
+.awards li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+
+/* stage 7: card and building animations */
+.fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 40; overflow: hidden; }
+.fx-float { position: absolute; transform: translate(-50%, 0); font-weight: 900; font-size: 1rem; white-space: nowrap; padding: 2px 9px; border-radius: 999px; background: #fff; border: 2px solid currentColor; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); font-family: var(--font), var(--emoji); animation: fx-rise var(--fx-ms, 1.5s) ease-out forwards; }
+.fx-float.sold { color: var(--accent-dark); }
+.fx-float.loss { color: #d63031; }
+.fx-float.build { font-size: 2rem; padding: 0; background: none; border: 0; box-shadow: none; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.4)); }
+@keyframes fx-rise { 0% { opacity: 0; transform: translate(-50%, 8px) scale(0.6); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.15); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -44px) scale(1); } }
+.tile.fx-buy { animation: fx-stamp var(--fx-ms, 0.7s) ease-out; z-index: 3; }
+@keyframes fx-stamp { 0% { transform: scale(1); } 30% { transform: scale(1.18); box-shadow: 0 0 0 4px var(--oc, var(--accent)); } 100% { transform: scale(1); } }
+.tile.fx-build, .big-area.fx-build { animation: fx-build var(--fx-ms, 0.7s) cubic-bezier(0.3, 1.6, 0.5, 1); z-index: 3; }
+@keyframes fx-build { 0% { transform: translateY(0) scaleY(1); } 25% { transform: translateY(2px) scaleY(0.88); } 55% { transform: translateY(-6px) scaleY(1.1); filter: brightness(1.15); } 100% { transform: none; } }
+.fx-card { position: absolute; transform: translate(-50%, -50%); perspective: 800px; animation: fx-card var(--fx-ms, 1.4s) ease-in-out forwards; }
+.fx-card-face { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 150px; padding: 16px 18px 12px; border-radius: 16px; background: linear-gradient(160deg, #fff, #fff4e6); border: 4px solid var(--pc); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35); color: var(--ink); text-align: center; }
+.fx-card-icon { font-size: 3rem; font-family: var(--emoji); line-height: 1; }
+.fx-card-face b { font-size: 1.15rem; }
+.fx-card-who { font-size: 0.85rem; color: var(--muted); font-weight: 700; }
+@keyframes fx-card {
+  0% { opacity: 0; transform: translate(-50%, -30%) rotateY(90deg) scale(0.6); }
+  22% { opacity: 1; transform: translate(-50%, -50%) rotateY(0) scale(1.05); }
+  30% { transform: translate(-50%, -50%) scale(1); }
+  78% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -90%) scale(0.7); }
+}

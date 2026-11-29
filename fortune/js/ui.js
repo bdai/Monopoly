@@ -11,7 +11,9 @@
   const tr = I.tr;
   const t = I.t;
 
-  const SAVE_KEY = 'fortune-save-v1';
+  const OLD_SAVE_KEY = 'fortune-save-v1'; // the single save from before save slots
+  const SLOTS = [1, 2, 3];
+  const slotKey = (n) => `fortune-slot-${n}`;
   const SPEEDS = { slow: 1400, normal: 700, fast: 220 };
   const TIMING = {
     slow: { dice: 1000, step: 240, pause: 450 },
@@ -32,19 +34,22 @@
     s: null,
     anim: null, // while a roll is animated, app.s is a display copy
     modal: null,
+    slot: null, // the save slot this game is written to
+    cardSeen: null, // the last drawn card already shown with its flip animation
     target: null, // choosing a target for an item card
     speed: SPEEDS[store.get('fr-speed')] ? store.get('fr-speed') : 'normal',
     botTimer: null,
     bubbles: {},
     setup: {
       players: [
-        { char: 'tiger', isBot: false },
-        { char: 'candy', isBot: true },
-        { char: 'fei', isBot: true },
-        { char: 'lily', isBot: true },
+        { char: 'tiger', isBot: false, level: 'normal' },
+        { char: 'candy', isBot: true, level: 'normal' },
+        { char: 'fei', isBot: true, level: 'normal' },
+        { char: 'lily', isBot: true, level: 'normal' },
       ],
       maxRounds: 30,
       map: 'classic',
+      slot: null, // where the new game will be saved
     },
   };
 
@@ -116,28 +121,58 @@
 
   /* ---------- persistence ---------- */
 
-  const save = () => { if (app.s) store.set(SAVE_KEY, JSON.stringify(app.s)); };
-  function loadSaved() {
+  /** Bring a save from an earlier stage up to date, or null if it can't be resumed. */
+  function migrate(s) {
+    if (s && s.version === 2) { // stage 4 saves: add the stage 5 fields
+      s.version = 3;
+      s.bomb = null;
+      s.alliances = [];
+      s.players.forEach((p) => { p.frozen = 0; });
+    }
+    if (s && s.version === 3) { // stage 5 saves: add jail and the new big lots
+      s.version = 4;
+      s.players.forEach((p) => { p.jail = 0; });
+      (D.MAPS[s.map] ? D.MAPS[s.map].tiles : []).forEach((tl, i) => {
+        if (tl.type === 'big' && !s.land[i]) s.land[i] = { owner: null, level: 0, facility: null };
+        if (tl.type !== 'land' && tl.type !== 'big') delete s.land[i];
+      });
+    }
+    if (s && s.version === 4) { // stage 6 saves: add bot levels and stats
+      s.version = 5;
+      s.players.forEach((p) => { p.level = 'normal'; });
+      s.stats = E.newStats(s.players.length);
+      s.history = [];
+    }
+    return s && s.version === 5 && D.MAPS[s.map] && s.phase !== 'gameOver' ? s : null;
+  }
+
+  /** The game in save slot `n` as { at, s }, or null. */
+  function readSlot(n) {
     try {
-      const s = JSON.parse(store.get(SAVE_KEY) || 'null');
-      if (s && s.version === 2) { // stage 4 saves: add the stage 5 fields
-        s.version = 3;
-        s.bomb = null;
-        s.alliances = [];
-        s.players.forEach((p) => { p.frozen = 0; });
-      }
-      if (s && s.version === 3) { // stage 5 saves: add jail and the new big lots
-        s.version = 4;
-        s.players.forEach((p) => { p.jail = 0; });
-        (D.MAPS[s.map] ? D.MAPS[s.map].tiles : []).forEach((tl, i) => {
-          if (tl.type === 'big' && !s.land[i]) s.land[i] = { owner: null, level: 0, facility: null };
-          if (tl.type !== 'land' && tl.type !== 'big') delete s.land[i];
-        });
-      }
-      return s && s.version === 4 && D.MAPS[s.map] && s.phase !== 'gameOver' ? s : null;
+      const w = JSON.parse(store.get(slotKey(n)) || 'null');
+      const s = w && migrate(w.s);
+      return s ? { at: w.at, s } : null;
     } catch (e) {
       return null;
     }
+  }
+  const writeSlot = (n, s) => store.set(slotKey(n), JSON.stringify({ at: Date.now(), s }));
+
+  // A save from before save slots moves into the first free slot.
+  (function moveOldSave() {
+    const old = store.get(OLD_SAVE_KEY);
+    if (!old) return;
+    const free = SLOTS.find((n) => !store.get(slotKey(n)));
+    if (!free) return;
+    try { writeSlot(free, JSON.parse(old)); } catch (e) { /* unreadable: drop it */ }
+    store.del(OLD_SAVE_KEY);
+  }());
+
+  /** Autosave after every action. A finished game frees its slot. */
+  function save() {
+    if (!app.s || !app.slot) return;
+    if (app.s.phase === 'gameOver') store.del(slotKey(app.slot));
+    else writeSlot(app.slot, app.s);
   }
 
   /* ---------- actions, sounds and bubbles ---------- */
@@ -162,6 +197,7 @@
       if (action.type === 'roll') SFX.play('dice', 300);
       react(events);
       render();
+      effects(events);
     }
     return r;
   }
@@ -242,6 +278,7 @@
       app.anim = null;
       react(events);
       render();
+      effects(events);
     }
   }
 
@@ -259,6 +296,72 @@
       dice.forEach((d, k) => { d.innerHTML = pipsHTML(final[k]); });
       return sleep(ms * 0.2 + 100);
     });
+  }
+
+  /* ---------- card and building animations ---------- */
+
+  // Floating effects live in their own layer above the board, so re-drawing the board doesn't cut them off.
+  const fxRoot = document.createElement('div');
+  fxRoot.className = 'fx-layer';
+  fxRoot.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(fxRoot);
+  const fxMs = (ms) => Math.round(ms * { slow: 1.3, normal: 1, fast: 0.6 }[app.speed]);
+
+  function fxAdd(html, cls, x, y, ms) {
+    const el = document.createElement('div');
+    el.className = cls;
+    el.innerHTML = html;
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    el.style.setProperty('--fx-ms', `${ms}ms`);
+    fxRoot.appendChild(el);
+    setTimeout(() => el.remove(), ms + 100);
+  }
+
+  /** Text that rises and fades over a tile. */
+  function floatAt(i, html, kind, delay = 0) {
+    const tileEl = root.querySelector(`.tile[data-i="${i}"]`);
+    if (!tileEl) return;
+    const r = tileEl.getBoundingClientRect();
+    setTimeout(() => fxAdd(html, `fx-float ${kind}`, r.left + r.width / 2, r.top + r.height * 0.3, fxMs(1500)), delay);
+  }
+
+  /** Make a tile (and a big lot's facility cell) bounce. Lasts until the next re-draw at most. */
+  function popTile(i, kind) {
+    root.querySelectorAll(`.tile[data-i="${i}"], .big-area[data-i="${i}"]`).forEach((el) => {
+      el.style.setProperty('--fx-ms', `${fxMs(700)}ms`);
+      el.classList.add(kind);
+    });
+  }
+
+  /** A played card flips up in the middle of the board, then flies away. */
+  function showCard(idx, item) {
+    const board = root.querySelector('.board');
+    if (!board) return;
+    const b = board.getBoundingClientRect();
+    const def = D.ITEMS[item];
+    fxAdd(`<div class="fx-card-face" style="--pc:${charOf(idx).color}">
+        <span class="fx-card-icon">${def.icon}</span><b>${esc(itemName(item))}</b>
+        <span class="fx-card-who">${charOf(idx).icon} ${esc(pname(idx))}</span></div>`,
+    'fx-card', b.left + b.width / 2, b.top + b.height / 2, fxMs(1400));
+  }
+
+  /** Animations for what just happened: cards played, lots bought, buildings going up, tolls paid. */
+  function effects(events) {
+    if (app.view !== 'game' || !app.s) return;
+    if (events.some((ev) => ev.type === 'win')) {
+      setTimeout(() => { if (app.s && app.s.phase === 'gameOver' && !app.modal) { app.modal = { type: 'stats' }; renderModal(); } }, 1600);
+    }
+    if (reducedMotion()) return;
+    let card = false;
+    for (const ev of events) {
+      if (ev.type === 'useItem' && ev.item && !card) { card = true; showCard(ev.player, ev.item); }
+      else if (ev.type === 'buy' && ev.tile !== undefined) { popTile(ev.tile, 'fx-buy'); floatAt(ev.tile, `🚩 ${tr('fxSold')}`, 'sold'); }
+      else if (ev.type === 'upgrade' && ev.tile !== undefined) {
+        popTile(ev.tile, 'fx-build');
+        floatAt(ev.tile, ev.facility ? D.FACILITIES[ev.facility].icon : D.LEVELS[ev.level].icon, 'build');
+      } else if (ev.type === 'toll') floatAt(app.s.players[ev.player].pos, `−${money(ev.amount)}`, 'loss', 150);
+    }
   }
 
   /* ---------- bots ---------- */
@@ -294,7 +397,8 @@
 
   function renderSetup() {
     const st = app.setup;
-    const saved = loadSaved();
+    const slots = SLOTS.map((n) => ({ n, sv: readSlot(n) }));
+    if (!st.slot) st.slot = (slots.find((x) => !x.sv) || slots[0]).n;
     const taken = st.players.map((p) => p.char);
     const rows = st.players.map((p, i) => {
       const c = D.CHARACTERS[p.char];
@@ -311,17 +415,41 @@
           <button class="${!p.isBot ? 'on' : ''}" data-act="setup-kind" data-i="${i}" data-bot="0">${tr('human')}</button>
           <button class="${p.isBot ? 'on' : ''}" data-act="setup-kind" data-i="${i}" data-bot="1">${tr('bot')}</button>
         </div>
+        ${p.isBot ? `<select class="level-pick" data-change="setup-level" data-i="${i}" aria-label="${tr('difficulty')}" title="${tr('difficulty')}">
+          ${D.BOT_LEVELS.map((lv) => `<option value="${lv}" ${p.level === lv ? 'selected' : ''}>${tr(`botLevel.${lv}`)}</option>`).join('')}
+        </select>` : ''}
         <button class="icon-btn" data-act="setup-remove" data-i="${i}" ${st.players.length <= 2 ? 'disabled' : ''} title="${tr('remove')}">✕</button>
       </div>`;
     }).join('');
     const lengths = [20, 30, 50, 0];
+    const chosen = slots.find((x) => x.n === st.slot);
+    const slotCards = slots.map(({ n, sv }) => {
+      if (!sv) {
+        return `<button class="slot-card empty ${st.slot === n ? 'on' : ''}" data-act="slot-pick" data-n="${n}">
+          <b>${tr('slotN', n)}</b><span class="hint">${tr('slotEmpty')}</span></button>`;
+      }
+      const g = sv.s;
+      const when = new Date(sv.at).toLocaleString(I.lang === 'zh' ? 'zh-CN' : undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return `<div class="slot-card ${st.slot === n ? 'on' : ''}">
+        <div class="slot-head"><b>${tr('slotN', n)}</b><span class="hint">${esc(when)}</span></div>
+        <div class="slot-who">${g.players.map((p) => `<span class="${p.bankrupt ? 'out' : ''}" title="${esc(t(D.CHARACTERS[p.char].name))}">${D.CHARACTERS[p.char].icon}</span>`).join('')}</div>
+        <span class="hint">${esc(t(D.MAPS[g.map].name))} · ${tr('slotDay', g.round)}</span>
+        <div class="row slot-btns">
+          <button class="primary small" data-act="slot-resume" data-n="${n}">${tr('resume')}</button>
+          <button class="small" data-act="slot-pick" data-n="${n}">${tr('newHere')}</button>
+          <button class="icon-btn" data-act="slot-delete" data-n="${n}" title="${tr('slotDelete')}" aria-label="${tr('slotDelete')}">🗑️</button>
+        </div>
+      </div>`;
+    }).join('');
     root.innerHTML = `
       <div class="setup">
         <header class="setup-top">
           <div><h1>💰 ${tr('title')}</h1><p>${tr('tagline')}</p></div>
           ${langSeg()}
         </header>
-        ${saved ? `<div class="resume"><span>${tr('resumeLine', saved.round)}</span><button class="primary" data-act="resume">${tr('resume')}</button></div>` : ''}
+        <h2>${tr('slotsTitle')}</h2>
+        <div class="slots">${slotCards}</div>
+        <p class="slot-note">${chosen.sv ? tr('slotOverwrite', st.slot) : tr('slotTarget', st.slot)}</p>
         <h2>${tr('players')} <small>${st.players.length} / 4</small></h2>
         <div class="setup-players">${rows}</div>
         <button class="ghost" data-act="setup-add" ${st.players.length >= 4 ? 'disabled' : ''}>${tr('addPlayer')}</button>
@@ -336,7 +464,9 @@
 
   function startGame() {
     const st = app.setup;
-    app.s = E.createGame({ players: st.players.map((p) => ({ char: p.char, name: '', isBot: p.isBot })), maxRounds: st.maxRounds, map: st.map });
+    if (readSlot(st.slot) && !confirm(tr('overwriteQ', st.slot))) return;
+    app.s = E.createGame({ players: st.players.map((p) => ({ char: p.char, name: '', isBot: p.isBot, level: p.level })), maxRounds: st.maxRounds, map: st.map });
+    app.slot = st.slot;
     app.view = 'game';
     app.modal = null;
     app.target = null;
@@ -513,7 +643,10 @@
     const deck = { chance: D.CHANCE, news: D.NEWS, mystery: D.MYSTERY }[lc.kind];
     const card = deck.find((c) => c.id === lc.id);
     const head = { chance: `❓ ${tr('chanceCard')}`, news: `📰 ${tr('newsCard')}`, mystery: `🏚️ ${tr('mysteryCard')}` }[lc.kind];
-    return `<div class="game-card ${lc.kind}">
+    const key = `${lc.turn}:${lc.kind}:${lc.id}`;
+    const fresh = app.cardSeen !== key; // flip the card over only the first time it is shown
+    app.cardSeen = key;
+    return `<div class="game-card ${lc.kind} ${fresh ? 'fresh' : ''}">
       <div class="game-card-head">${head}</div>
       <div class="game-card-body">${richText(t(card.text), lc.d, lc.st)}</div>
     </div>`;
@@ -533,7 +666,8 @@
     if (s.phase === 'gameOver') {
       parts.push(`<div class="winner">🏆 ${tr('winnerIs', ptag(s.winner))}</div>
         <p>${tr('finalWorth', money(E.netWorth(s, s.winner)), Math.min(s.round, s.maxRounds || s.round))}</p>
-        <button class="primary big" data-act="newGame">${tr('playAgain')}</button>`);
+        <div class="row wrap"><button data-act="stats">${tr('statsBtn')} <kbd class="hk">T</kbd></button>
+        <button class="primary big" data-act="newGame">${tr('playAgain')}</button></div>`);
       return parts.join('');
     }
     const idx = s.current;
@@ -682,7 +816,7 @@
             <span class="pcash">${p.bankrupt ? tr('bankruptShort') : money(p.cash)}</span>
           </div>
           ${p.bankrupt ? '' : `<div class="pmeta">
-            ${p.isBot ? `<span class="tag">${tr('BOT')}</span>` : ''}
+            ${p.isBot ? `<span class="tag" title="${tr('difficulty')}">${tr('BOT')} · ${tr(`botLevel.${p.level || 'normal'}`)}</span>` : ''}
             <span title="${esc(t(D.VEHICLES[p.vehicle].name))}">${D.VEHICLES[p.vehicle].icon}</span>
             <span title="${tr('points')}">⭐ ${p.points}</span>
             <span title="${tr('cards')}">🃏 ${p.items.length}</span>
@@ -756,6 +890,7 @@
     else if (m.type === 'help') body = helpModal();
     else if (m.type === 'bank') body = bankModal();
     else if (m.type === 'market') body = marketModal();
+    else if (m.type === 'stats') body = statsModal();
     modalRoot.innerHTML = `<div class="backdrop" data-act="backdrop"><div class="modal ${m.type}-modal" role="dialog">${body}</div></div>`;
   }
 
@@ -894,11 +1029,89 @@
   function menuModal() {
     return `<div class="modal-title"><h3>${tr('menuTitle')}</h3></div>
       <div class="modal-body">
-        <p class="hint">${tr('saved')}</p>
+        <p class="hint">${app.slot ? tr('savedIn', app.slot) : ''}</p>
         <p class="label">${tr('language')}</p>${langSeg()}
-        <div class="row wrap" style="margin-top:14px"><button data-act="help">${tr('howTo')}</button><button class="danger-btn" data-act="newGame">${tr('quit')}</button></div>
+        ${app.s && app.s.phase !== 'gameOver' ? `<p class="label">${tr('slotsTitle')}</p>
+        <p class="hint">${tr('copyNote')}</p>
+        <div class="row wrap">${SLOTS.filter((n) => n !== app.slot).map((n) => `<button data-act="slot-copy" data-n="${n}">${tr('copyTo', n)}</button>`).join('')}</div>` : ''}
+        <div class="row wrap" style="margin-top:14px"><button data-act="help">${tr('howTo')}</button><button data-act="newGame">${tr('quit')}</button></div>
+        <p class="hint">${tr('quitNote')}</p>
       </div>
       <div class="modal-foot"><button data-act="close">${tr('close')}</button></div>`;
+  }
+
+  /** Compact money for chart labels: $45k, $1.2M. */
+  function moneyShort(n) {
+    const sign = I.lang === 'zh' ? '¥' : '$';
+    if (Math.abs(n) >= 1e6) return `${sign}${(n / 1e6).toFixed(1)}M`;
+    if (Math.abs(n) >= 1e3) return `${sign}${Math.round(n / 1e3)}k`;
+    return `${sign}${Math.round(n)}`;
+  }
+
+  /** Everyone's net worth through the game, one line per player. */
+  function worthChart(s) {
+    const h = s.history;
+    if (h.length < 2) return '';
+    const W = 560;
+    const H = 190;
+    const L = 46;
+    const B = 22;
+    // Fit the scale to the values (from a round number below the lowest), so the lines don't bunch up.
+    const hi = Math.max(1, ...h.flat());
+    const lo = Math.max(0, Math.floor((Math.min(...h.flat()) - (hi - Math.min(...h.flat())) * 0.1) / 1000) * 1000);
+    const top = Math.max(hi, lo + 1);
+    const x = (k) => L + (k / (h.length - 1)) * (W - L - 8);
+    const y = (v) => 8 + (1 - (v - lo) / (top - lo)) * (H - B - 8);
+    const grid = [0, 0.5, 1].map((f) => lo + (top - lo) * f).map((v) => `<line x1="${L}" x2="${W - 8}" y1="${y(v)}" y2="${y(v)}" class="grid"/>
+      <text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${moneyShort(v)}</text>`).join('');
+    // The last point is the final tally when the game ended.
+    const days = `<text x="${L}" y="${H - 6}">${tr('slotDay', 1)}</text><text x="${W - 8}" y="${H - 6}" text-anchor="end">${tr('chartEnd')}</text>`;
+    const lines = s.players.map((_, i) => `<polyline points="${h.map((row, k) => `${x(k).toFixed(1)},${y(row[i]).toFixed(1)}`).join(' ')}"
+      fill="none" stroke="${charOf(i).color}" stroke-width="${i === s.winner ? 3.5 : 2}" stroke-linejoin="round" stroke-linecap="round"><title>${esc(pname(i))}</title></polyline>`).join('');
+    return `<svg class="worth-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(tr('worthChart'))}">${grid}${days}${lines}</svg>`;
+  }
+
+  function statsModal() {
+    const s = app.s;
+    const st = s.stats;
+    const ids = s.players.map((_, i) => i);
+    const order = ids.slice().sort((a, b) => (b === s.winner) - (a === s.winner) || E.netWorth(s, b) - E.netWorth(s, a));
+    const rows = order.map((i, rank) => `<tr class="${i === s.winner ? 'win' : ''}">
+        <td>${i === s.winner ? '🏆' : rank + 1}</td>
+        <td>${ptag(i)}</td>
+        <td class="num">${s.players[i].bankrupt ? `<span class="danger">${tr('bankruptShort')}</span>` : money(E.netWorth(s, i))}</td>
+        <td class="num">${money(st[i].peak)}</td>
+        <td class="num">${E.ownedBy(s, i).length}</td>
+        <td class="num">${st[i].built}</td>
+        <td class="num">${money(st[i].tollsPaid)}</td>
+        <td class="num">${money(st[i].tollsEarned)}</td>
+        <td class="num">${st[i].cards}</td>
+      </tr>`).join('');
+    const AWARDS = [
+      ['tolls', 'tollsEarned', 'awardTolls', money],
+      ['land', 'bought', 'awardLand', String],
+      ['build', 'built', 'awardBuild', String],
+      ['cards', 'cards', 'awardCards', String],
+      ['peak', 'peak', 'awardPeak', money],
+      ['paid', 'tollsPaid', 'awardPaid', money],
+    ];
+    const awards = AWARDS.map(([id, field, line, fmt]) => {
+      const best = ids.reduce((a, b) => (st[b][field] > st[a][field] ? b : a));
+      if (!(st[best][field] > 0)) return '';
+      return `<li><b>${tr(`award.${id}`)}</b> ${ptag(best)} <span class="hint">${tr(line, fmt(st[best][field]))}</span></li>`;
+    }).join('');
+    const days = Math.min(s.round, s.maxRounds || s.round);
+    return `<div class="modal-title"><h3>📊 ${tr('statsTitle')}</h3></div>
+      <div class="modal-body">
+        <p>🏆 ${tr('winnerIs', ptag(s.winner))} <span class="hint">${tr('statsDays', days)}</span></p>
+        <div class="table-scroll"><table class="stats">
+          <tr><th></th><th></th><th>${tr('statWorth')}</th><th>${tr('statPeak')}</th><th>${tr('statLots')}</th><th>${tr('statBuilt')}</th><th>${tr('statPaid')}</th><th>${tr('statEarned')}</th><th>${tr('statCards')}</th></tr>
+          ${rows}
+        </table></div>
+        ${worthChart(s) ? `<p class="label">${tr('worthChart')}</p>${worthChart(s)}` : ''}
+        ${awards ? `<p class="label">${tr('awardsTitle')}</p><ul class="awards">${awards}</ul>` : ''}
+      </div>
+      <div class="modal-foot"><button data-act="close">${tr('close')}</button><button class="primary" data-act="newGame">${tr('playAgain')}</button></div>`;
   }
 
   function helpModal() {
@@ -943,7 +1156,7 @@
       const st = app.setup;
       if (st.players.length >= 4) return;
       const free = CHAR_IDS.find((id) => !st.players.some((p) => p.char === id));
-      st.players.push({ char: free, isBot: true });
+      st.players.push({ char: free, isBot: true, level: 'normal' });
       render();
     },
     'setup-remove': (el) => { app.setup.players.splice(+el.dataset.i, 1); render(); },
@@ -961,12 +1174,26 @@
     vehicle: (el) => act({ type: 'setVehicle', vehicle: el.dataset.v }),
     road: (el) => act({ type: 'chooseRoad', tile: +el.dataset.i }),
     'setup-start': startGame,
-    resume: () => {
-      app.s = loadSaved();
-      if (!app.s) return;
+    'slot-pick': (el) => { app.setup.slot = +el.dataset.n; render(); },
+    'slot-resume': (el) => {
+      const sv = readSlot(+el.dataset.n);
+      if (!sv) return;
+      app.s = sv.s;
+      app.slot = +el.dataset.n;
       app.view = 'game';
+      app.modal = null;
+      app.target = null;
+      app.bubbles = {};
       render();
     },
+    'slot-delete': (el) => {
+      const n = +el.dataset.n;
+      if (!confirm(tr('slotDeleteQ', n))) return;
+      store.del(slotKey(n));
+      render();
+    },
+    'slot-copy': (el) => { writeSlot(+el.dataset.n, app.s); toast(tr('copied', el.dataset.n)); },
+    stats: () => { app.modal = { type: 'stats' }; renderModal(); },
     roll: () => act({ type: 'roll' }),
     yes: () => act({ type: 'decide', yes: true }),
     no: () => act({ type: 'decide', yes: false }),
@@ -999,11 +1226,12 @@
     sound: () => { SFX.toggle(); render(); },
     help: () => { app.modal = { type: 'help' }; renderModal(); },
     menu: () => { app.modal = { type: 'menu' }; renderModal(); },
-    newGame: () => {
-      if (app.s && app.s.phase !== 'gameOver' && !confirm(tr('quitQ'))) return;
-      store.del(SAVE_KEY);
+    newGame: () => { // back to the start screen; an unfinished game stays in its slot
+      save();
       clearTimeout(app.botTimer);
       app.s = null;
+      app.slot = null;
+      app.setup.slot = null;
       app.view = 'setup';
       app.modal = null;
       app.target = null;
@@ -1013,7 +1241,7 @@
     backdrop: (el, e) => { if (e.target === el) { app.modal = null; renderModal(); } },
   };
 
-  const ALWAYS = ['lang', 'sound', 'help', 'menu', 'close', 'backdrop', 'tile', 'market'];
+  const ALWAYS = ['lang', 'sound', 'help', 'menu', 'close', 'backdrop', 'tile', 'market', 'slot-copy'];
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-act]');
     if (!el || el.disabled) return;
@@ -1024,6 +1252,7 @@
 
   const changes = {
     'setup-char': (el) => { app.setup.players[+el.dataset.i].char = el.value; render(); },
+    'setup-level': (el) => { app.setup.players[+el.dataset.i].level = el.value; },
     speed: (el) => { app.speed = el.value; store.set('fr-speed', el.value); scheduleBot(); },
   };
   document.addEventListener('change', (e) => {
@@ -1052,6 +1281,7 @@
     if (key === 'l') done = press('.side-head [data-act="lang"]');
     else if (key === 's') done = press('[data-act="sound"]');
     else if (key === '?' || key === 'h') done = press('[data-act="help"]');
+    else if (key === 't' && !app.modal) done = press('.center [data-act="stats"]');
     else if (!app.modal && !app.anim) {
       const onButton = e.target.matches && e.target.matches('button');
       if (key === 'r' || (key === ' ' && !onButton)) done = press('[data-act="roll"]');
